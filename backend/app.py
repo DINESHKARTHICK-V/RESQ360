@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, url_for
 from flask_cors import CORS
 from flask_login import current_user, login_required, login_user, logout_user
+from dotenv import load_dotenv
 import requests as http_requests
 from sqlalchemy import event, or_, text
 from sqlalchemy.engine import Engine
@@ -278,6 +279,7 @@ def page_role_required(*allowed_roles: str):
 
 
 def create_app(test_config: dict | None = None) -> Flask:
+    load_dotenv(ROOT_DIR / ".env")
     app = Flask(
         __name__,
         template_folder=str(ROOT_DIR / "templates"),
@@ -285,7 +287,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
     db_uri = os.environ.get("RESQ360_DATABASE_URI") or f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
 
-    app.config["SECRET_KEY"] = os.environ.get("RESQ360_SECRET_KEY", "resq360-dev-secret-change-in-prod")
+    app.config["SECRET_KEY"] = os.environ.get("RESQ360_SECRET_KEY") or os.urandom(32).hex()
     app.config["SQLALCHEMY_DATABASE_URI"] = db_uri
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"

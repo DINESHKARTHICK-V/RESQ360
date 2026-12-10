@@ -126,6 +126,11 @@ class SeverityModelService:
                 self.model_name = meta.get("best_model_name", type(self.model).__name__)
             else:
                 self.model_name = type(self.model).__name__
+        else:
+            print(
+                f"WARNING: {MODEL_PATH} not found. Starting with fallback priority. "
+                "Run 'python -m ml.train' to train and save the model."
+            )
 
     def predict_incident(
         self,
@@ -134,10 +139,17 @@ class SeverityModelService:
         state: str = "Unknown",
         reference_utc: datetime | None = None,
     ) -> dict:
-        if self.model is None:
-            raise RuntimeError("ML model is not loaded.")
-
         weather, weather_source = fetch_current_weather(lat, lng)
+        if self.model is None:
+            cfg = PRIORITY_CONFIG[2]
+            return {
+                "predicted_severity": 2,
+                "probabilities": {"1": 0.0, "2": 1.0, "3": 0.0, "4": 0.0},
+                "dispatch_priority": cfg["priority_label"],
+                "recommended_agencies": cfg["agencies"],
+                "weather_source": weather_source,
+                "weather_snapshot": weather,
+            }
         try:
             ist_tz = ZoneInfo("Asia/Kolkata")
         except ZoneInfoNotFoundError:
