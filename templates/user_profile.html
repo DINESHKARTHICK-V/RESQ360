@@ -1,0 +1,129 @@
+{% set active_tab = 'profile' %}
+{% extends "user_base.html" %}
+{% block title %}RESQ360 — Medical ID & Profile{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-1">Medical ID &amp; Emergency Profile</h1>
+      <p class="text-muted-resq small mb-0">Shared automatically with your assigned ambulance driver and control room during an SOS.</p>
+    </div>
+    <span class="status-badge sev-badge-4" id="idBloodBadge">Blood: --</span>
+  </div>
+
+  <div id="profileSkeleton">
+    <div class="skeleton skeleton-line" style="width: 75%;"></div>
+    <div class="skeleton skeleton-line" style="width: 60%;"></div>
+    <div class="skeleton skeleton-line" style="width: 85%;"></div>
+  </div>
+
+  <form id="profileForm" class="hidden">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label fw-semibold" for="pName">Full Name</label>
+        <input id="pName" class="form-control" required />
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold" for="pAge">Age</label>
+        <input id="pAge" type="number" min="1" max="120" class="form-control" required />
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold" for="pBlood">Blood Group</label>
+        <select id="pBlood" class="form-select" required>
+          <option value="A+">A+</option><option value="A-">A-</option>
+          <option value="B+">B+</option><option value="B-">B-</option>
+          <option value="AB+">AB+</option><option value="AB-">AB-</option>
+          <option value="O+">O+</option><option value="O-">O-</option>
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="pAddress">Home Address</label>
+        <input id="pAddress" class="form-control" required />
+      </div>
+      <div class="col-md-6">
+        <label class="form-label fw-semibold" for="pAllergies">Allergies</label>
+        <input id="pAllergies" class="form-control" placeholder="e.g., Penicillin, peanuts" />
+      </div>
+      <div class="col-md-6">
+        <label class="form-label fw-semibold" for="pConditions">Medical Conditions</label>
+        <input id="pConditions" class="form-control" placeholder="e.g., Asthma, Diabetes" />
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="pNotes">Additional Medical Notes</label>
+        <textarea id="pNotes" rows="2" class="form-control" placeholder="Medications, implants, or instructions"></textarea>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label fw-semibold" for="pEcName">Emergency Contact Name</label>
+        <input id="pEcName" class="form-control" required />
+      </div>
+      <div class="col-md-6">
+        <label class="form-label fw-semibold" for="pEcPhone">Emergency Contact Phone</label>
+        <input id="pEcPhone" class="form-control" required />
+      </div>
+      <div class="col-12 d-flex justify-content-end">
+        <button id="saveProfileBtn" type="submit" class="btn btn-danger px-4">Save Medical ID</button>
+      </div>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function loadProfile() {
+    try {
+      const data = await apiFetch("/api/profile");
+      const u = data.user;
+      const p = u.profile || {};
+      document.getElementById("pName").value = u.name || "";
+      document.getElementById("pAge").value = p.age || "";
+      document.getElementById("pBlood").value = p.blood_group || "O+";
+      document.getElementById("idBloodBadge").textContent = `Blood: ${p.blood_group || "--"}`;
+      document.getElementById("pAddress").value = p.address || "";
+      document.getElementById("pAllergies").value = p.allergies || "";
+      document.getElementById("pConditions").value = p.conditions || "";
+      document.getElementById("pNotes").value = p.medical_notes || "";
+      document.getElementById("pEcName").value = p.emergency_contact_name || "";
+      document.getElementById("pEcPhone").value = p.emergency_contact_phone || "";
+
+      document.getElementById("profileSkeleton").classList.add("hidden");
+      document.getElementById("profileForm").classList.remove("hidden");
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  document.getElementById("profileForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("saveProfileBtn");
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify({
+          name: document.getElementById("pName").value.trim(),
+          age: Number(document.getElementById("pAge").value),
+          blood_group: document.getElementById("pBlood").value,
+          address: document.getElementById("pAddress").value.trim(),
+          allergies: document.getElementById("pAllergies").value.trim(),
+          conditions: document.getElementById("pConditions").value.trim(),
+          medical_notes: document.getElementById("pNotes").value.trim(),
+          emergency_contact_name: document.getElementById("pEcName").value.trim(),
+          emergency_contact_phone: document.getElementById("pEcPhone").value.trim(),
+        }),
+      });
+      document.getElementById("idBloodBadge").textContent =
+        `Blood: ${res.user.profile.blood_group}`;
+      showToast("Medical ID saved", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  loadProfile();
+</script>
+{% endblock %}

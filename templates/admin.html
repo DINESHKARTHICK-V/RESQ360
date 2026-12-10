@@ -1,0 +1,635 @@
+{% set active_tab = 'dashboard' %}
+{% extends "admin_base.html" %}
+{% block title %}RESQ360 — Control Room Dashboard{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  /* Scoped high-contrast styling for Admin Incident Details Drawer (#incidentDrawer) */
+  #incidentDrawer {
+    background-color: #FFFFFF;
+    color: #111827;
+    font-size: 15.5px;
+    line-height: 1.55;
+  }
+  #incidentDrawer .offcanvas-header {
+    background-color: #F8FAFC;
+    border-bottom-color: #CBD5E1 !important;
+  }
+  #incidentDrawer .offcanvas-title,
+  #incidentDrawer .drawer-heading {
+    color: #111827;
+    font-weight: 700;
+  }
+  #incidentDrawer .resq-surface-alt {
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    color: #111827;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  #incidentDrawer .drawer-label,
+  #incidentDrawer .text-muted-resq {
+    color: #374151 !important;
+    font-weight: 600;
+  }
+  #incidentDrawer .drawer-val {
+    color: #111827;
+    font-weight: 700;
+  }
+  #incidentDrawer a {
+    color: #1D4ED8;
+    font-weight: 600;
+  }
+  #incidentDrawer .form-select {
+    background-color: #FFFFFF;
+    color: #111827;
+    border-color: #94A3B8;
+  }
+  #incidentDrawer .btn-danger {
+    background-color: #B91C1C;
+    border-color: #B91C1C;
+    color: #FFFFFF;
+  }
+  #incidentDrawer .status-badge {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 0.3rem 0.7rem;
+  }
+  #incidentDrawer .sev-badge-4,
+  #incidentDrawer .st-badge-active {
+    background-color: #B91C1C;
+    color: #FFFFFF;
+  }
+  #incidentDrawer .sev-badge-3 {
+    background-color: #C2410C;
+    color: #FFFFFF;
+  }
+  #incidentDrawer .sev-badge-2,
+  #incidentDrawer .st-badge-assigned {
+    background-color: #1D4ED8;
+    color: #FFFFFF;
+  }
+  #incidentDrawer .sev-badge-1,
+  #incidentDrawer .st-badge-closed {
+    background-color: #15803D;
+    color: #FFFFFF;
+  }
+  #incidentDrawer .st-badge-cancelled {
+    background-color: #334155;
+    color: #FFFFFF;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    #incidentDrawer {
+      background-color: #0F172A;
+      color: #F9FAFB;
+    }
+    #incidentDrawer .offcanvas-header {
+      background-color: #111827;
+      border-bottom-color: #334155 !important;
+    }
+    #incidentDrawer .offcanvas-title,
+    #incidentDrawer .drawer-heading {
+      color: #FFFFFF;
+    }
+    #incidentDrawer .btn-close {
+      filter: invert(1) grayscale(100%) brightness(200%);
+    }
+    #incidentDrawer .resq-surface-alt {
+      background-color: #1E293B;
+      border-color: #475569;
+      color: #F9FAFB;
+    }
+    #incidentDrawer .drawer-label,
+    #incidentDrawer .text-muted-resq {
+      color: #E2E8F0 !important;
+    }
+    #incidentDrawer .drawer-val {
+      color: #FFFFFF;
+    }
+    #incidentDrawer a {
+      color: #93C5FD;
+    }
+    #incidentDrawer .form-select {
+      background-color: #0F172A;
+      color: #F9FAFB;
+      border-color: #475569;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Control Header -->
+<section class="resq-card hero-glow-card d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div class="d-flex align-items-center gap-3">
+    <svg width="44" height="32" viewBox="0 0 44 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="13" fill="none" stroke="#38BDF8" stroke-width="1.5" opacity="0.45"/>
+      <path d="M2 16 H10 L13 8 L17 24 L21 12 L24 16 H42" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <h1 class="h4 fw-bold mb-1">Multi-Agency Control Room</h1>
+      <div class="small text-muted-resq" id="lastSyncText">Auto-refreshing every 3s...</div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <button type="button" class="btn btn-outline-primary btn-sm" onclick="refreshDashboard()">Refresh Now</button>
+  </div>
+</section>
+
+<!-- KPI Cards -->
+<section class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="resq-card mb-0 text-center">
+      <div class="fs-2 fw-bold text-primary" id="kpiActive">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Active Incidents</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card mb-0 text-center">
+      <div class="fs-2 fw-bold text-success" id="kpiAvailDrivers">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Available Drivers</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card mb-0 text-center">
+      <div class="fs-2 fw-bold text-danger" id="kpiUnassigned">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Unassigned Alerts</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card mb-0 text-center">
+      <div class="fs-2 fw-bold" id="kpiAvgResp">N/A</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Avg Assign Time</div>
+    </div>
+  </div>
+</section>
+
+<!-- Live Map & Charts -->
+<section class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="resq-card h-100 mb-0">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h2 class="h6 fw-bold mb-0">Live Rescue Map (Incidents &amp; Ambulances)</h2>
+        <span class="small text-muted-resq">Red: Sev 4 | Orange: Sev 3 | Blue: Sev 2 | Green: Sev 1 | Teal: Online Driver</span>
+      </div>
+      <div id="adminMap" class="map-box" style="height: 360px;"></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="resq-card h-100 mb-0 d-flex flex-column gap-3">
+      <div>
+        <h2 class="h6 fw-bold mb-2">Incidents by Priority</h2>
+        <canvas id="priorityChart" height="130"></canvas>
+      </div>
+      <div>
+        <h2 class="h6 fw-bold mb-2">Incidents by Status</h2>
+        <canvas id="statusChart" height="130"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Incidents Table + Filters + Driver List -->
+<section class="row g-3">
+  <div class="col-lg-8">
+    <div class="resq-card">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h5 fw-bold mb-0">Incidents Queue</h2>
+        <div class="d-flex flex-wrap gap-2">
+          <input id="searchInput" type="search" class="form-control form-control-sm" style="width: 180px;" placeholder="Search ID, name, driver..." />
+          <select id="statusFilter" class="form-select form-select-sm" style="width: 165px;">
+            <option value="">All Statuses</option>
+            <option value="Unassigned - needs admin">Unassigned - needs admin</option>
+            <option value="Reported">Reported</option>
+            <option value="Assigned">Assigned</option>
+            <option value="On the way">On the way</option>
+            <option value="Reached">Reached</option>
+            <option value="Hospital">Hospital</option>
+            <option value="Closed">Closed</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
+          <select id="priorityFilter" class="form-select form-select-sm" style="width: 135px;">
+            <option value="">All Priorities</option>
+            <option value="4">Sev 4 (Critical)</option>
+            <option value="3">Sev 3 (High)</option>
+            <option value="2">Sev 2 (Moderate)</option>
+            <option value="1">Sev 1 (Low)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-hover align-middle small">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th>Patient</th>
+              <th>Driver</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="incidentsBody">
+            <tr><td colspan="6" class="text-muted-resq">Loading incidents...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="resq-card">
+      <h2 class="h5 fw-bold mb-3">Ambulance Fleet</h2>
+      <div id="driversList" class="d-flex flex-column gap-2">
+        <div class="text-muted-resq small">Loading drivers...</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Incident Detail & Manual Override Drawer (Offcanvas) -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="incidentDrawer" aria-labelledby="drawerTitle" style="width: 440px; max-width: 95vw;">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-bold" id="drawerTitle">Incident #-</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body" id="drawerBody">
+    <p class="text-muted-resq">Select an incident to view timeline and assign/reassign a driver.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/js/map_live.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  let map = null;
+  let adminDriverMarkers = new Map();
+  let adminIncidentMarkers = new Map();
+  let priorityChart = null;
+  let statusChart = null;
+  let latestIncidents = [];
+  let latestDrivers = [];
+  let selectedIncidentId = null;
+  const drawerEl = document.getElementById("incidentDrawer");
+  const drawer = new bootstrap.Offcanvas(drawerEl);
+
+  const PRIORITY_COLORS = { 4: "#E53935", 3: "#EA580C", 2: "#2563EB", 1: "#16A34A" };
+
+  function initMap() {
+    map = L.map("adminMap").setView([11.005, 77.028], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(map);
+  }
+
+  function isDriverHeartbeatRecent(lastSeenIso) {
+    if (!lastSeenIso) return false;
+    const diffSec = (Date.now() - new Date(lastSeenIso).getTime()) / 1000;
+    return diffSec <= 30;
+  }
+
+  function renderCharts(incidents) {
+    const prioCounts = [1, 2, 3, 4].map((p) => incidents.filter((i) => i.predicted_severity === p).length);
+    const statusLabels = ["Reported", "Assigned", "On the way", "Reached", "Hospital", "Closed", "Unassigned - needs admin"];
+    const statusCounts = statusLabels.map((s) => incidents.filter((i) => i.status === s).length);
+
+    if (!priorityChart) {
+      priorityChart = new Chart(document.getElementById("priorityChart"), {
+        type: "bar",
+        data: {
+          labels: ["Sev 1", "Sev 2", "Sev 3", "Sev 4"],
+          datasets: [{ label: "Incidents", data: prioCounts, backgroundColor: ["#16A34A", "#2563EB", "#EA580C", "#E53935"] }],
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+      });
+    } else {
+      priorityChart.data.datasets[0].data = prioCounts;
+      priorityChart.update("none");
+    }
+
+    if (!statusChart) {
+      statusChart = new Chart(document.getElementById("statusChart"), {
+        type: "bar",
+        data: {
+          labels: ["Reported", "Assigned", "En Route", "Reached", "Hospital", "Closed", "Unassigned"],
+          datasets: [{ label: "Count", data: statusCounts, backgroundColor: "#3B82F6" }],
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+      });
+    } else {
+      statusChart.data.datasets[0].data = statusCounts;
+      statusChart.update("none");
+    }
+  }
+
+  function renderMap(incidents, drivers) {
+    const bounds = [];
+    const seenDriverIds = new Set();
+    const seenIncidentIds = new Set();
+    const activeDriverIds = new Set(
+      incidents
+        .filter((i) => i.assigned_driver && !["Closed", "Cancelled"].includes(i.status))
+        .map((i) => i.assigned_driver.id)
+    );
+
+    drivers.forEach((d) => {
+      if (d.last_lat === null || d.last_lng === null) return;
+      const st = d.status || (d.is_available && isDriverHeartbeatRecent(d.last_seen) ? "Online" : "Offline");
+      const isOnline = st === "Online";
+      const isOnActiveTrip = st === "Busy" || activeDriverIds.has(d.id);
+      if (!isOnline && !isOnActiveTrip) return;
+
+      seenDriverIds.add(d.id);
+      const statusClass = isOnActiveTrip ? "amb-ring-busy" : "amb-ring-online";
+      const statusText = isOnActiveTrip ? "Busy" : st;
+      const popupHtml = `<b>${escapeHtml(d.vehicle_number)}</b><br/>${escapeHtml(d.name)}<br/>${escapeHtml(statusText)}`;
+
+      let amb = adminDriverMarkers.get(d.id);
+      if (!amb) {
+        amb = new LiveAmbulanceMarker(map, d.last_lat, d.last_lng, {
+          showTrail: false,
+          statusClass,
+          popup: popupHtml,
+        });
+        adminDriverMarkers.set(d.id, amb);
+      } else {
+        amb.setStatusClass(statusClass);
+        amb.marker.setPopupContent(popupHtml);
+        amb.moveTo(d.last_lat, d.last_lng);
+      }
+      bounds.push([d.last_lat, d.last_lng]);
+    });
+
+    // Clean up removed/offline drivers
+    for (const [id, amb] of adminDriverMarkers.entries()) {
+      if (!seenDriverIds.has(id)) {
+        amb.destroy();
+        adminDriverMarkers.delete(id);
+      }
+    }
+
+    incidents.forEach((inc) => {
+      seenIncidentIds.add(inc.id);
+      const isUnassigned = inc.status === "Unassigned - needs admin";
+      const color = PRIORITY_COLORS[inc.predicted_severity] || "#2563EB";
+      const size = isUnassigned ? 34 : 26;
+      const popupHtml = `<b>Incident #${inc.id}</b><br/>${escapeHtml(inc.status)}<br/>Priority: Sev ${inc.predicted_severity}`;
+
+      let marker = adminIncidentMarkers.get(inc.id);
+      if (!marker) {
+        marker = L.marker([inc.lat, inc.lng], {
+          icon: createIncidentPulseIcon(color, size),
+          zIndexOffset: isUnassigned ? 500 : 300,
+        })
+          .bindPopup(popupHtml)
+          .addTo(map);
+        adminIncidentMarkers.set(inc.id, marker);
+      } else {
+        marker.setLatLng([inc.lat, inc.lng]);
+        marker.setIcon(createIncidentPulseIcon(color, size));
+        marker.setPopupContent(popupHtml);
+      }
+      bounds.push([inc.lat, inc.lng]);
+    });
+
+    for (const [id, marker] of adminIncidentMarkers.entries()) {
+      if (!seenIncidentIds.has(id)) {
+        map.removeLayer(marker);
+        adminIncidentMarkers.delete(id);
+      }
+    }
+
+    if (bounds.length && !map._fittedOnce) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+      map._fittedOnce = true;
+    }
+  }
+
+  function applyFiltersAndRenderTable() {
+    const q = document.getElementById("searchInput").value.trim().toLowerCase();
+    const st = document.getElementById("statusFilter").value;
+    const pr = document.getElementById("priorityFilter").value;
+
+    const filtered = latestIncidents.filter((inc) => {
+      if (st && inc.status !== st) return false;
+      if (pr && String(inc.predicted_severity) !== pr) return false;
+      if (q) {
+        const v = inc.victim || {};
+        const d = inc.assigned_driver || {};
+        const hay = `${inc.id} ${v.name || ""} ${v.blood_group || ""} ${d.name || ""} ${d.vehicle_number || ""} ${inc.status}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const tbody = document.getElementById("incidentsBody");
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-muted-resq">No matching incidents.</td></tr>`;
+      return;
+    }
+
+    if (!window._knownAdminIncIds) window._knownAdminIncIds = new Set();
+    const isInitialLoad = window._knownAdminIncIds.size === 0;
+
+    tbody.innerHTML = filtered.map((inc) => {
+      const isUnassigned = inc.status === "Unassigned - needs admin";
+      const isNew = !isInitialLoad && !window._knownAdminIncIds.has(inc.id);
+      window._knownAdminIncIds.add(inc.id);
+      const v = inc.victim || {};
+      const d = inc.assigned_driver;
+      const rowCls = [
+        isUnassigned ? "table-danger" : "",
+        isNew ? "row-flash-new" : "row-fade-in",
+      ].filter(Boolean).join(" ");
+      return `
+        <tr class="${rowCls}" style="cursor:pointer;" onclick="openIncidentDrawer(${inc.id})">
+          <td><strong>#${inc.id}</strong><br/><span class="text-muted-resq">${escapeHtml(formatDateTime(inc.created_at))}</span></td>
+          <td>${priorityBadgeHtml(inc.predicted_severity, inc.dispatch_priority)}</td>
+          <td>${statusBadgeHtml(inc.status)}</td>
+          <td><strong>${escapeHtml(v.name)}</strong> (${escapeHtml(v.blood_group)})</td>
+          <td>${d ? `${escapeHtml(d.name)}<br/><span class="text-muted-resq">${escapeHtml(d.vehicle_number)}</span>` : `<span class="text-danger fw-bold">Unassigned</span>`}</td>
+          <td><button type="button" class="btn btn-outline-primary btn-sm" onclick="event.stopPropagation(); openIncidentDrawer(${inc.id})">${isUnassigned ? "Assign" : "Details"}</button></td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function driverStatusBadgeHtml(d) {
+    const st = d.status || (d.is_available && isDriverHeartbeatRecent(d.last_seen) ? "Online" : "Offline");
+    if (st === "Online") return `<span class="status-badge st-badge-closed">Online</span>`;
+    if (st === "Busy") return `<span class="status-badge st-badge-assigned">Busy</span>`;
+    return `<span class="status-badge st-badge-cancelled">Offline</span>`;
+  }
+
+  function renderDriversList(drivers) {
+    const el = document.getElementById("driversList");
+    if (!drivers.length) {
+      el.innerHTML = `<div class="text-muted-resq small">No drivers registered.</div>`;
+      return;
+    }
+    el.innerHTML = drivers.map((d) => {
+      const badge = driverStatusBadgeHtml(d);
+      return `
+        <div class="resq-surface-alt d-flex justify-content-between align-items-center gap-2">
+          <div>
+            <div class="fw-bold small">${escapeHtml(d.name)} (${escapeHtml(d.vehicle_number)})</div>
+            <div class="text-muted-resq" style="font-size:0.75rem;">
+              Last seen: ${d.last_seen ? escapeHtml(formatDateTime(d.last_seen)) : "Never"}
+            </div>
+          </div>
+          ${badge}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function openIncidentDrawer(incidentId) {
+    selectedIncidentId = incidentId;
+    renderDrawerContent();
+    drawer.show();
+  }
+
+  function renderDrawerContent() {
+    const inc = latestIncidents.find((i) => i.id === selectedIncidentId);
+    if (!inc) return;
+    document.getElementById("drawerTitle").textContent = `Incident #${inc.id} (${inc.status})`;
+
+    const v = inc.victim || {};
+    const timeline = inc.timeline || [];
+    const eligibleDrivers = latestDrivers
+      .filter((d) => d.status === "Online" && !d.is_busy)
+      .map((d) => {
+        const hasCoords = d.last_lat !== null && d.last_lat !== undefined && d.last_lng !== null && d.last_lng !== undefined;
+        const distKm = hasCoords ? haversineKm(inc.lat, inc.lng, Number(d.last_lat), Number(d.last_lng)) : 9999;
+        return { ...d, distKm, hasCoords };
+      })
+      .sort((a, b) => a.distKm - b.distKm);
+
+    const driverOptions = eligibleDrivers.map((d) => {
+      const distLabel = d.hasCoords
+        ? (d.distKm < 1 ? `${Math.round(d.distKm * 1000)} m` : `${d.distKm.toFixed(1)} km`)
+        : "GPS pending";
+      return `<option value="${d.id}">${escapeHtml(d.name)} (${escapeHtml(d.vehicle_number)}) — ${distLabel}</option>`;
+    }).join("");
+
+    const canAssign = !["Closed", "Cancelled"].includes(inc.status);
+    const hasOnlineDrivers = eligibleDrivers.length > 0;
+    document.getElementById("drawerBody").innerHTML = `
+      <div class="mb-3 d-flex gap-1 flex-wrap">
+        ${priorityBadgeHtml(inc.predicted_severity, inc.dispatch_priority)}
+        ${statusBadgeHtml(inc.status)}
+      </div>
+
+      <div class="resq-surface-alt mb-3">
+        <div class="drawer-heading mb-2">Patient Details</div>
+        <div><span class="drawer-label">Name:</span> <span class="drawer-val">${escapeHtml(v.name)}</span> (Age <span class="drawer-val">${escapeHtml(v.age)}</span>, Blood <span class="drawer-val">${escapeHtml(v.blood_group)}</span>)</div>
+        <div><span class="drawer-label">Emergency Contact:</span> <span class="drawer-val">${escapeHtml(v.emergency_contact_name)}</span> (<a href="tel:${escapeHtml(v.emergency_contact_phone)}">${escapeHtml(v.emergency_contact_phone)}</a>)</div>
+        <div><span class="drawer-label">Notes:</span> <span class="drawer-val">${escapeHtml(v.medical_notes || "None")}</span></div>
+        ${inc.user_note ? `<div><span class="drawer-label">SOS Note:</span> <span class="drawer-val">${escapeHtml(inc.user_note)}</span></div>` : ""}
+      </div>
+
+      ${canAssign ? `
+      <div class="resq-surface-alt mb-3">
+        <label class="form-label drawer-heading mb-2" for="overrideDriverSelect">Manual Assign / Reassign Override</label>
+        <div class="input-group">
+          <select id="overrideDriverSelect" class="form-select" ${hasOnlineDrivers ? "" : "disabled"}>
+            ${hasOnlineDrivers ? driverOptions : `<option value="">No online drivers available</option>`}
+          </select>
+          <button type="button" class="btn btn-danger" onclick="manualAssign(${inc.id})" ${hasOnlineDrivers ? "" : "disabled"}>Assign</button>
+        </div>
+        ${hasOnlineDrivers ? "" : `<div class="small text-warning fw-semibold mt-2">No drivers are online right now. The request stays in the queue until a driver goes online.</div>`}
+      </div>` : ""}
+
+      <div class="drawer-heading mb-2">Dispatch Attempts (${(inc.dispatch_attempts || []).length})</div>
+      <div class="d-flex flex-column gap-2 mb-3">
+        ${(inc.dispatch_attempts || []).length ? inc.dispatch_attempts.map((a) => `
+          <div class="resq-surface-alt py-2">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="drawer-val">${escapeHtml(a.driver_name)}${a.vehicle_number ? ` (${escapeHtml(a.vehicle_number)})` : ""}</span>
+              <span class="badge bg-secondary text-uppercase">${escapeHtml(a.result)}</span>
+            </div>
+            <div class="drawer-label">
+              Round ${a.round} &bull; ~${Number(a.distance_km).toFixed(2)} km &bull; ${escapeHtml(formatDateTime(a.offered_at))}
+            </div>
+          </div>
+        `).join("") : `<div class="drawer-label">No dispatch attempts recorded yet.</div>`}
+      </div>
+
+      <div class="drawer-heading mb-2">Status Timeline</div>
+      <div class="d-flex flex-column gap-2">
+        ${timeline.length ? timeline.map((ev) => `
+          <div class="resq-surface-alt py-2">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="drawer-val">${escapeHtml(ev.status)}</span>
+              <span class="drawer-label">${escapeHtml(formatDateTime(ev.created_at))}</span>
+            </div>
+            <div class="drawer-label">${escapeHtml(ev.actor_role)}: <span class="drawer-val">${escapeHtml(ev.note || "")}</span></div>
+          </div>
+        `).join("") : `<div class="drawer-label">No timeline events recorded.</div>`}
+      </div>
+    `;
+  }
+
+  async function manualAssign(incidentId) {
+    const sel = document.getElementById("overrideDriverSelect");
+    if (!sel || !sel.value) return;
+    try {
+      await apiFetch(`/api/admin/incidents/${incidentId}/assign`, {
+        method: "POST",
+        body: JSON.stringify({ driver_id: Number(sel.value) }),
+      });
+      showToast(`Incident #${incidentId} assigned via admin override`, "success");
+      await refreshDashboard();
+      renderDrawerContent();
+    } catch (err) {
+      showToast(err.message, "error");
+      await refreshDashboard();
+      renderDrawerContent();
+    }
+  }
+
+  async function refreshDashboard() {
+    try {
+      const data = await apiFetch("/api/incidents");
+      latestIncidents = data.incidents || [];
+      latestDrivers = data.drivers || [];
+
+      const activeCount = latestIncidents.filter((i) => !["Closed", "Cancelled"].includes(i.status)).length;
+      const unassignedCount = latestIncidents.filter((i) => i.status === "Unassigned - needs admin").length;
+      const availDrivers = latestDrivers.filter((d) => d.status === "Online" && !d.is_busy).length;
+
+      animateCount(document.getElementById("kpiActive"), activeCount);
+      document.getElementById("kpiAvailDrivers").textContent = `${availDrivers}/${latestDrivers.length}`;
+      animateCount(document.getElementById("kpiUnassigned"), unassignedCount);
+      document.getElementById("kpiAvgResp").textContent =
+        data.avg_response_time_sec !== null && data.avg_response_time_sec !== undefined
+          ? formatDurationSec(Math.round(data.avg_response_time_sec))
+          : "N/A";
+
+      renderMap(latestIncidents, latestDrivers);
+      renderCharts(latestIncidents);
+      applyFiltersAndRenderTable();
+      renderDriversList(latestDrivers);
+      if (selectedIncidentId && drawerEl.classList.contains("show")) {
+        renderDrawerContent();
+      }
+      document.getElementById("lastSyncText").textContent = `Updated ${formatClockIST()} (auto-refresh 3s)`;
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+    }
+  }
+
+  ["searchInput", "statusFilter", "priorityFilter"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", applyFiltersAndRenderTable);
+    document.getElementById(id).addEventListener("change", applyFiltersAndRenderTable);
+  });
+
+  initMap();
+  refreshDashboard();
+  setInterval(refreshDashboard, 3000);
+</script>
+{% endblock %}

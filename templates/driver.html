@@ -1,0 +1,661 @@
+{% set active_tab = 'home' %}
+{% extends "driver_base.html" %}
+{% block title %}RESQ360 — Ambulance Driver Console{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<!-- Network Error Banner with Auto-Retry -->
+<div id="netErrorBanner" class="alert alert-danger d-flex justify-content-between align-items-center hidden"
+  role="alert">
+  <span><strong>Connection issue:</strong> <span id="netErrorText">Reconnecting to rescue server...</span>
+    (auto-retrying every 2s)</span>
+</div>
+
+<!-- Shift Home Card -->
+<section class="resq-card hero-glow-card">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div class="d-flex align-items-center gap-3">
+      <svg width="56" height="36" viewBox="0 0 56 36" aria-hidden="true">
+        <path d="M8 28 A20 20 0 0 1 48 28" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round" />
+        <path d="M8 28 A20 20 0 0 1 38 11" fill="none" stroke="#14B8A6" stroke-width="4" stroke-linecap="round" />
+        <rect x="18" y="6" width="9" height="4" rx="1.5" class="siren-bar-red" fill="#E53935" />
+        <rect x="29" y="6" width="9" height="4" rx="1.5" class="siren-bar-blue" fill="#2563EB" />
+      </svg>
+      <div>
+        <div class="small text-muted-resq text-uppercase fw-bold" id="driverVehicleLine">Unit --</div>
+        <h1 class="h4 fw-bold mb-0" id="driverNameLine">Loading...</h1>
+      </div>
+    </div>
+    <span id="statusChip" class="status-badge st-badge-cancelled">OFFLINE</span>
+  </div>
+
+  <button id="onlineToggleBtn" type="button" class="btn btn-success driver-switch-btn mb-3">
+    Go Online
+  </button>
+
+  <div class="row g-2 mb-3">
+    <div class="col-6">
+      <div class="resq-surface-alt text-center">
+        <div class="fs-3 fw-bold" id="todayTripsVal">0</div>
+        <div class="small text-muted-resq fw-semibold">Today's Trips</div>
+      </div>
+    </div>
+    <div class="col-6">
+      <div class="resq-surface-alt text-center">
+        <div class="fs-3 fw-bold" id="totalTripsVal">0</div>
+        <div class="small text-muted-resq fw-semibold">Total Completed</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="resq-surface-alt small">
+    <div id="gpsLine" class="fw-semibold">GPS: Idle (only streams while Online)</div>
+    <div id="wakeLine" class="text-muted-resq mt-1">
+      Screen Wake Lock: Inactive. Keep this screen open and unlocked while Online so offers ring immediately.
+    </div>
+  </div>
+</section>
+
+<div id="geoAlert" class="alert alert-warning small hidden"></div>
+
+<!-- Waiting Card -->
+<section id="waitingCard" class="resq-card hidden">
+  <div class="d-flex align-items-center gap-2">
+    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+    <span class="fw-semibold">Listening for nearby rescue requests (polling every 2s)...</span>
+  </div>
+</section>
+
+<!-- Active Trip Card (Medical details visible ONLY after accept) -->
+<section id="activeTripCard" class="resq-card hidden">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <span class="small text-muted-resq text-uppercase fw-bold">Active Trip</span>
+      <h2 class="h5 fw-bold mb-0">Incident #<span id="actIncId">-</span></h2>
+    </div>
+    <div id="actBadges" class="d-flex flex-wrap gap-1"></div>
+  </div>
+
+  <div id="patientCard" class="resq-surface-alt mb-3" style="border-color: #93C5FD;"></div>
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <a id="navigateBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary flex-fill">
+      &#128506; Navigate (Google Maps)
+    </a>
+    <a id="callIceBtn" href="#" class="btn btn-success flex-fill">
+      &#128222; Call Emergency Contact
+    </a>
+  </div>
+
+  <div class="driver-action-grid mb-3">
+    <button type="button" class="btn btn-primary" onclick="updateTripStatus('On the way')">On the way</button>
+    <button type="button" class="btn btn-warning text-white" onclick="updateTripStatus('Reached')">Reached</button>
+    <button type="button" class="btn btn-info text-white" onclick="updateTripStatus('Hospital')">Hospital</button>
+    <button type="button" class="btn btn-success" onclick="updateTripStatus('Closed')">Closed</button>
+  </div>
+
+  <div id="driverReachedCelebration" class="reached-celebration mb-3 hidden">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round"
+      stroke-linejoin="round" aria-hidden="true">
+      <path class="reached-check-path" d="M20 6L9 17l-5-5" />
+    </svg>
+    <span>Arrived at patient location!</span>
+  </div>
+
+  <div class="map-shell">
+    <div id="driverEtaOverlay" class="map-eta-overlay hidden"></div>
+    <button id="driverRecenterBtn" type="button" class="map-recenter-btn hidden">Recenter</button>
+    <div id="driverMap" class="map-box"></div>
+  </div>
+</section>
+
+<!-- Full-Screen Incoming Offer Alert -->
+<div id="offerOverlay" class="offer-fullscreen-overlay hidden" role="dialog" aria-modal="true">
+  <div class="offer-sheet">
+    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+      <div>
+        <span class="badge bg-danger mb-1"><span class="offer-bell-shake">&#128276;</span> INCOMING RESCUE
+          REQUEST</span>
+        <h2 class="h4 fw-bold mb-0" id="offerTitle">Incident #-</h2>
+      </div>
+      <div class="countdown-ring-wrap" aria-label="Offer countdown">
+        <svg class="countdown-ring-svg" width="76" height="76" viewBox="0 0 76 76">
+          <circle cx="38" cy="38" r="32" stroke="#E2E8F0" stroke-width="6" fill="none"></circle>
+          <circle id="ringProgress" cx="38" cy="38" r="32" stroke="#E53935" stroke-width="6" fill="none"
+            stroke-dasharray="201.06" stroke-dashoffset="0" stroke-linecap="round"></circle>
+        </svg>
+        <span id="ringText" class="countdown-ring-text">30s</span>
+      </div>
+    </div>
+
+    <div id="offerMeta" class="resq-surface-alt mb-2 small"></div>
+    <div class="small text-muted-resq mb-2">Patient medical details remain hidden until you accept.</div>
+    <div id="offerPreviewMap" class="map-box mb-3" style="height: 180px;"></div>
+
+    <div class="d-grid gap-2">
+      <button id="acceptOfferBtn" type="button" class="btn btn-success btn-lg fw-bold" style="min-height: 56px;">
+        Accept Rescue
+      </button>
+      <button id="declineOfferBtn" type="button" class="btn btn-outline-danger" style="min-height: 48px;">
+        Decline
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/js/map_live.js"></script>
+<script>
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 32; // 201.06
+  let isOnline = false;
+  let hasActiveTrip = false;
+  let watchId = null;
+  let lastCoords = null;
+  let wakeLock = null;
+  let audioCtx = null;
+  let alarmTimer = null;
+  let countdownTimer = null;
+  let offerSecondsLeft = 30;
+  let currentOffer = null;
+  let dismissedOfferIds = new Set();
+
+  let tripMap = null;
+  let patientMarker = null;
+  let selfMarker = null;
+  let tripRouteCtrl = null;
+  let tripAutoFollow = true;
+  let lastTripStatus = null;
+  let lastHeading = null;
+  let previewMap = null;
+  let previewCircle = null;
+  let activeIncidentId = null;
+
+  function unlockAudio() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      // Short silent/soft tick to unlock browser autoplay
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.03);
+    } catch {
+      // ignore
+    }
+  }
+
+  function playLoudAlarmBurst() {
+    try {
+      if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
+      if (!audioCtx) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      [0, 0.22].forEach((offset) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(920, audioCtx.currentTime + offset);
+        gain.gain.setValueAtTime(0.32, audioCtx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + offset + 0.19);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + offset);
+        osc.stop(audioCtx.currentTime + offset + 0.2);
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  async function acquireWakeLock() {
+    const wakeEl = document.getElementById("wakeLine");
+    if (!("wakeLock" in navigator)) {
+      wakeEl.textContent = "Screen Wake Lock not supported in this browser — keep screen awake manually while Online.";
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeEl.textContent = "Screen Wake Lock: Active (screen kept awake while Online).";
+      wakeLock.addEventListener("release", () => {
+        wakeEl.textContent = "Screen Wake Lock released. Keep screen open while Online.";
+      });
+    } catch {
+      wakeEl.textContent = "Screen Wake Lock unavailable — keep screen open and unlocked while Online.";
+    }
+  }
+
+  async function releaseWakeLock() {
+    if (wakeLock) {
+      try { await wakeLock.release(); } catch { }
+      wakeLock = null;
+    }
+    document.getElementById("wakeLine").textContent =
+      "Screen Wake Lock: Inactive. Keep this screen open and unlocked while Online.";
+  }
+
+  function startGpsWatch() {
+    const geoAlert = document.getElementById("geoAlert");
+    if (!navigator.geolocation) {
+      geoAlert.textContent = "Browser geolocation is not supported.";
+      geoAlert.classList.remove("hidden");
+      return;
+    }
+    if (watchId !== null) return;
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        geoAlert.classList.add("hidden");
+        lastCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (typeof pos.coords.heading === "number" && !Number.isNaN(pos.coords.heading)) {
+          lastHeading = pos.coords.heading;
+        }
+        document.getElementById("gpsLine").textContent =
+          `GPS Live: ${lastCoords.lat.toFixed(5)}, ${lastCoords.lng.toFixed(5)}`;
+        if (selfMarker) selfMarker.moveTo(lastCoords.lat, lastCoords.lng, lastHeading);
+      },
+      (err) => {
+        geoAlert.textContent =
+          `GPS warning (${err.message}). Allow Location permission (localhost/HTTPS) or set DevTools Sensors.`;
+        geoAlert.classList.remove("hidden");
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    );
+  }
+
+  function stopGpsWatch() {
+    if (watchId !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+    document.getElementById("gpsLine").textContent = "GPS: Paused (Offline)";
+  }
+
+  async function sendLocationPing() {
+    if (!isOnline || !lastCoords) return;
+    try {
+      await apiFetch("/api/driver/location", {
+        method: "POST",
+        body: JSON.stringify(lastCoords),
+      });
+      hideNetError();
+    } catch (err) {
+      showNetError(err.message);
+    }
+  }
+
+  function showNetError(msg) {
+    document.getElementById("netErrorText").textContent = msg || "Network unreachable";
+    document.getElementById("netErrorBanner").classList.remove("hidden");
+  }
+
+  function hideNetError() {
+    document.getElementById("netErrorBanner").classList.add("hidden");
+  }
+
+  function renderShiftUi() {
+    const btn = document.getElementById("onlineToggleBtn");
+    const chip = document.getElementById("statusChip");
+    const waitingCard = document.getElementById("waitingCard");
+
+    if (hasActiveTrip) {
+      chip.className = "status-badge st-badge-assigned";
+      chip.textContent = "ON ACTIVE TRIP";
+      btn.disabled = true;
+      btn.className = "btn btn-secondary driver-switch-btn mb-3";
+      btn.textContent = "Busy — Active Trip In Progress";
+      waitingCard.classList.add("hidden");
+      return;
+    }
+
+    btn.disabled = false;
+    if (isOnline) {
+      chip.className = "status-badge st-badge-closed";
+      chip.textContent = "ONLINE";
+      btn.className = "btn btn-outline-danger driver-switch-btn mb-3";
+      btn.textContent = "Go Offline";
+      waitingCard.classList.remove("hidden");
+    } else {
+      chip.className = "status-badge st-badge-cancelled";
+      chip.textContent = "OFFLINE";
+      btn.className = "btn btn-success driver-switch-btn mb-3";
+      btn.textContent = "Go Online";
+      waitingCard.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("onlineToggleBtn").addEventListener("click", async () => {
+    const targetOnline = !isOnline;
+    if (targetOnline) {
+      unlockAudio(); // Unlock audio on user tap
+    }
+    try {
+      const res = await apiFetch("/api/driver/availability", {
+        method: "POST",
+        body: JSON.stringify({ is_available: targetOnline }),
+      });
+      isOnline = Boolean(res.driver.is_available);
+      hideNetError();
+      if (isOnline) {
+        startGpsWatch();
+        await acquireWakeLock();
+        await sendLocationPing();
+        showToast("You are now ONLINE", "success");
+      } else {
+        stopGpsWatch();
+        await releaseWakeLock();
+        closeOfferOverlay();
+        showToast("You are now OFFLINE");
+      }
+      renderShiftUi();
+    } catch (err) {
+      showNetError(err.message);
+    }
+  });
+
+  let offerTotalSeconds = 20;
+
+  function updateRing(secLeft) {
+    document.getElementById("ringText").textContent = `${secLeft}s`;
+    const denom = Math.max(1, offerTotalSeconds);
+    const offset = RING_CIRCUMFERENCE * (1 - secLeft / denom);
+    document.getElementById("ringProgress").style.strokeDashoffset = offset;
+  }
+
+  function computeOfferRemainingSec(offer) {
+    if (offer && offer.expires_at) {
+      const ms = new Date(offer.expires_at).getTime() - Date.now();
+      if (!Number.isNaN(ms)) return Math.max(0, Math.ceil(ms / 1000));
+    }
+    if (offer && typeof offer.remaining_seconds === "number") {
+      return Math.max(0, Math.round(offer.remaining_seconds));
+    }
+    return offerTotalSeconds;
+  }
+
+  function openOfferOverlay(offer) {
+    currentOffer = offer;
+    offerTotalSeconds = Number(offer.offer_timeout_seconds) || 20;
+    offerSecondsLeft = computeOfferRemainingSec(offer);
+    updateRing(offerSecondsLeft);
+
+    document.getElementById("offerTitle").textContent = `Incident #${offer.incident_id}`;
+    document.getElementById("offerMeta").innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong>Distance: ${offer.distance_km.toFixed(2)} km</strong>
+        ${priorityBadgeHtml(offer.predicted_severity, offer.dispatch_priority)}
+      </div>
+      <div><strong>Area:</strong> ${escapeHtml(offer.area_label)}</div>
+      <div><strong>Agencies:</strong> ${(offer.recommended_agencies || []).map(escapeHtml).join(", ")}</div>
+    `;
+
+    document.getElementById("offerOverlay").classList.remove("hidden");
+    playLoudAlarmBurst();
+    if (!alarmTimer) alarmTimer = setInterval(playLoudAlarmBurst, 1500);
+
+    if (!previewMap) {
+      previewMap = L.map("offerPreviewMap", { zoomControl: false })
+        .setView([offer.approx_lat, offer.approx_lng], 13);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(previewMap);
+    } else {
+      previewMap.setView([offer.approx_lat, offer.approx_lng], 13);
+    }
+    if (previewCircle) previewMap.removeLayer(previewCircle);
+    previewCircle = L.circle([offer.approx_lat, offer.approx_lng], {
+      radius: 700, color: "#E53935", fillColor: "#E53935", fillOpacity: 0.25,
+    }).addTo(previewMap);
+    setTimeout(() => previewMap.invalidateSize(), 100);
+
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      offerSecondsLeft -= 1;
+      updateRing(Math.max(0, offerSecondsLeft));
+      if (offerSecondsLeft <= 0) {
+        dismissedOfferIds.add(offer.offer_id);
+        closeOfferOverlay();
+        showToast("Offer countdown expired");
+      }
+    }, 1000);
+  }
+
+  function closeOfferOverlay() {
+    document.getElementById("offerOverlay").classList.add("hidden");
+    if (alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+    currentOffer = null;
+  }
+
+  document.getElementById("acceptOfferBtn").addEventListener("click", async () => {
+    if (!currentOffer) return;
+    const incId = currentOffer.incident_id;
+    try {
+      const res = await apiFetch(`/api/driver/offers/${incId}/accept`, { method: "POST" });
+      closeOfferOverlay();
+      isOnline = false;
+      hasActiveTrip = true;
+      renderShiftUi();
+      renderActiveTrip(res.incident);
+      showToast(`Assigned to Incident #${incId}`, "success");
+    } catch (err) {
+      closeOfferOverlay();
+      if (err.status === 409) {
+        showToast("Taken by another driver", "error");
+      } else {
+        showToast(err.message, "error");
+      }
+      await pollDriverState();
+    }
+  });
+
+  document.getElementById("declineOfferBtn").addEventListener("click", async () => {
+    if (!currentOffer) return;
+    const incId = currentOffer.incident_id;
+    dismissedOfferIds.add(currentOffer.offer_id);
+    closeOfferOverlay();
+    try {
+      await apiFetch(`/api/driver/offers/${incId}/decline`, { method: "POST" });
+      showToast("Offer declined");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  function renderActiveTrip(inc) {
+    const card = document.getElementById("activeTripCard");
+    if (!inc) {
+      hasActiveTrip = false;
+      activeIncidentId = null;
+      lastTripStatus = null;
+      if (selfMarker) { selfMarker.destroy(); selfMarker = null; }
+      if (tripRouteCtrl) tripRouteCtrl.destroy();
+      document.getElementById("driverEtaOverlay").classList.add("hidden");
+      document.getElementById("driverReachedCelebration").classList.add("hidden");
+      card.classList.add("hidden");
+      renderShiftUi();
+      return;
+    }
+
+    hasActiveTrip = true;
+    activeIncidentId = inc.id;
+    card.classList.remove("hidden");
+    renderShiftUi();
+
+    const reachedEl = document.getElementById("driverReachedCelebration");
+    if (inc.status === "Reached") {
+      if (lastTripStatus !== "Reached") {
+        reachedEl.classList.add("hidden");
+        void reachedEl.offsetWidth;
+      }
+      reachedEl.classList.remove("hidden");
+    } else {
+      reachedEl.classList.add("hidden");
+    }
+    lastTripStatus = inc.status;
+
+    document.getElementById("actIncId").textContent = inc.id;
+    document.getElementById("actBadges").innerHTML =
+      `${priorityBadgeHtml(inc.predicted_severity, inc.dispatch_priority)} ${statusBadgeHtml(inc.status)}`;
+
+    const v = inc.victim || {};
+    document.getElementById("patientCard").innerHTML = `
+      <div class="fw-bold fs-6 mb-1">${escapeHtml(v.name)} &bull; Age ${escapeHtml(v.age)} &bull; <span class="text-danger">Blood ${escapeHtml(v.blood_group)}</span></div>
+      <div class="small"><strong>Address:</strong> ${escapeHtml(v.address)}</div>
+      <div class="small"><strong>Emergency Contact:</strong> ${escapeHtml(v.emergency_contact_name)} (${escapeHtml(v.emergency_contact_phone)})</div>
+      <div class="small"><strong>Allergies / Conditions:</strong> ${escapeHtml(v.allergies || "None")} / ${escapeHtml(v.conditions || "None")}</div>
+      <div class="small"><strong>Medical Notes:</strong> ${escapeHtml(v.medical_notes || "None")}</div>
+      ${inc.user_note ? `<div class="small mt-1 text-primary"><strong>SOS Note:</strong> ${escapeHtml(inc.user_note)}</div>` : ""}
+    `;
+
+    document.getElementById("navigateBtn").href =
+      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(inc.lat)},${encodeURIComponent(inc.lng)}`;
+    const callIce = document.getElementById("callIceBtn");
+    if (v.emergency_contact_phone) {
+      callIce.href = `tel:${v.emergency_contact_phone}`;
+      callIce.classList.remove("disabled");
+    } else {
+      callIce.href = "#";
+      callIce.classList.add("disabled");
+    }
+
+    if (!tripMap) {
+      tripMap = L.map("driverMap").setView([inc.lat, inc.lng], 15);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(tripMap);
+      tripMap.on("dragstart", () => {
+        tripAutoFollow = false;
+        document.getElementById("driverRecenterBtn").classList.remove("hidden");
+      });
+      tripRouteCtrl = new LiveRouteController(tripMap, {
+        etaBox: document.getElementById("driverEtaOverlay"),
+      });
+    }
+    if (!patientMarker) {
+      patientMarker = L.marker([inc.lat, inc.lng], {
+        icon: createUserPulseIcon(),
+        zIndexOffset: 400,
+      }).addTo(tripMap).bindPopup("Patient Location");
+    } else {
+      patientMarker.setLatLng([inc.lat, inc.lng]);
+    }
+    if (lastCoords) {
+      if (!selfMarker) {
+        selfMarker = new LiveAmbulanceMarker(tripMap, lastCoords.lat, lastCoords.lng, {
+          showTrail: true,
+          statusClass: "amb-ring-busy",
+          popup: "Your Ambulance",
+        });
+        tripMap.fitBounds([[inc.lat, inc.lng], [lastCoords.lat, lastCoords.lng]], { padding: [36, 36], maxZoom: 16 });
+      } else {
+        selfMarker.moveTo(lastCoords.lat, lastCoords.lng, lastHeading);
+        if (tripAutoFollow) {
+          tripMap.panTo([lastCoords.lat, lastCoords.lng], { animate: !RESQ_REDUCED_MOTION, duration: 0.9 });
+        }
+      }
+      if (tripRouteCtrl) {
+        tripRouteCtrl.updateRoute(lastCoords.lat, lastCoords.lng, inc.lat, inc.lng);
+      }
+    } else {
+      tripMap.setView([inc.lat, inc.lng], 15);
+    }
+    setTimeout(() => tripMap.invalidateSize(), 120);
+  }
+
+  document.getElementById("driverRecenterBtn").addEventListener("click", () => {
+    tripAutoFollow = true;
+    document.getElementById("driverRecenterBtn").classList.add("hidden");
+    if (tripMap && selfMarker && patientMarker) {
+      tripMap.fitBounds([[patientMarker.getLatLng().lat, patientMarker.getLatLng().lng], [selfMarker.lat, selfMarker.lng]], {
+        padding: [36, 36],
+        maxZoom: 16,
+      });
+    } else if (tripMap && selfMarker) {
+      tripMap.panTo([selfMarker.lat, selfMarker.lng], { animate: !RESQ_REDUCED_MOTION });
+    }
+  });
+
+  async function updateTripStatus(status) {
+    if (!activeIncidentId) return;
+    try {
+      const res = await apiFetch(`/api/incidents/${activeIncidentId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Status updated: ${status}`, "success");
+      if (status === "Closed") {
+        hasActiveTrip = false;
+        isOnline = true;
+        startGpsWatch();
+        renderActiveTrip(null);
+      } else {
+        renderActiveTrip(res.incident);
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function pollDriverState() {
+    try {
+      const data = await apiFetch("/api/driver/offers");
+      hideNetError();
+      const stats = data.stats || {};
+      animateCount(document.getElementById("todayTripsVal"), stats.today_completed ?? 0);
+      animateCount(document.getElementById("totalTripsVal"), stats.total_completed ?? 0);
+
+      renderActiveTrip(data.active_incident || null);
+
+      const offers = (data.offers || []).filter((o) => !dismissedOfferIds.has(o.offer_id));
+      if (currentOffer) {
+        const matched = offers.find((o) => o.offer_id === currentOffer.offer_id);
+        if (!matched) {
+          closeOfferOverlay();
+          showToast("Rescue request expired or reassigned", "info");
+        } else {
+          offerTotalSeconds = Number(matched.offer_timeout_seconds) || offerTotalSeconds;
+          offerSecondsLeft = computeOfferRemainingSec(matched);
+          updateRing(offerSecondsLeft);
+        }
+      } else if (!hasActiveTrip && offers.length > 0 && isOnline) {
+        openOfferOverlay(offers[0]);
+      }
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showNetError(err.message);
+    }
+  }
+
+  async function init() {
+    try {
+      const me = await apiFetch("/api/me");
+      const drv = me.user.driver || {};
+      isOnline = Boolean(drv.is_available);
+      document.getElementById("driverNameLine").textContent = me.user.name;
+      document.getElementById("driverVehicleLine").textContent = `Ambulance ${drv.vehicle_number || "--"}`;
+      if (drv.last_lat && drv.last_lng) {
+        lastCoords = { lat: drv.last_lat, lng: drv.last_lng };
+      }
+      if (isOnline) {
+        startGpsWatch();
+      }
+      renderShiftUi();
+      await pollDriverState();
+      setInterval(pollDriverState, 2000);
+      setInterval(sendLocationPing, 5000);
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showNetError(err.message);
+    }
+  }
+
+  init();
+</script>
+{% endblock %}

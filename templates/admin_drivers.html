@@ -1,0 +1,273 @@
+{% set active_tab = 'drivers' %}
+{% extends "admin_base.html" %}
+{% block title %}RESQ360 — Admin Drivers{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <section class="resq-card">
+      <h1 class="h4 fw-bold mb-1">Add Driver Account</h1>
+      <p class="text-muted-resq small mb-3">Only administrators can provision ambulance driver accounts.</p>
+
+      <div id="driverFormAlert" class="alert hidden" role="alert"></div>
+
+      <form id="addDriverForm">
+        <label class="form-label fw-semibold" for="dName">Full Name *</label>
+        <input id="dName" class="form-control mb-2" required placeholder="e.g. Rajesh Kannan" />
+
+        <div class="row g-2 mb-2">
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="dPhone">Phone *</label>
+            <input id="dPhone" class="form-control" required placeholder="+91-9842212345" />
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="dUsername">Username or Email *</label>
+            <input id="dUsername" class="form-control" required placeholder="driver@example.com" />
+          </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="dVehicleNum">Vehicle Number *</label>
+            <input id="dVehicleNum" class="form-control" required placeholder="TN-38-CD-2026" />
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="dVehicleType">Vehicle Type (Optional)</label>
+            <select id="dVehicleType" class="form-select">
+              <option value="">Standard Ambulance</option>
+              <option value="BLS Ambulance">BLS Ambulance</option>
+              <option value="ALS / ICU Ambulance">ALS / ICU Ambulance</option>
+              <option value="First Responder Bike">First Responder Bike</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="form-label fw-semibold" for="dPassword">Password (min 6 chars) *</label>
+        <input id="dPassword" type="password" minlength="6" class="form-control mb-3" required placeholder="Create driver password" />
+
+        <button id="createDriverBtn" type="submit" class="btn btn-danger w-100">Create Driver Account</button>
+      </form>
+    </section>
+  </div>
+
+  <div class="col-lg-7">
+    <section class="resq-card">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="h5 fw-bold mb-1">Registered Drivers</h2>
+          <p class="text-muted-resq small mb-0">New drivers start Offline with no GPS until they log in and go Online.</p>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadDrivers()">Refresh</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Username / Email</th>
+              <th>Phone</th>
+              <th>Vehicle</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="driversTableBody">
+            <tr><td colspan="6" class="text-muted-resq">Loading drivers...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Edit Driver Modal -->
+<div class="modal fade" id="editDriverModal" tabindex="-1" aria-labelledby="editDriverTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content" style="background: var(--resq-surface); color: var(--resq-text);">
+      <form id="editDriverForm">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="editDriverTitle">Edit Driver</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editDriverId" />
+          <label class="form-label fw-semibold" for="editName">Full Name *</label>
+          <input id="editName" class="form-control mb-2" required />
+
+          <label class="form-label fw-semibold" for="editPhone">Phone *</label>
+          <input id="editPhone" class="form-control mb-2" required />
+
+          <div class="row g-2 mb-2">
+            <div class="col-sm-6">
+              <label class="form-label fw-semibold" for="editVehicleNum">Vehicle Number *</label>
+              <input id="editVehicleNum" class="form-control" required />
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label fw-semibold" for="editVehicleType">Vehicle Type</label>
+              <select id="editVehicleType" class="form-select">
+                <option value="">Standard Ambulance</option>
+                <option value="BLS Ambulance">BLS Ambulance</option>
+                <option value="ALS / ICU Ambulance">ALS / ICU Ambulance</option>
+                <option value="First Responder Bike">First Responder Bike</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="form-label fw-semibold" for="editPassword">New Password (optional)</label>
+          <input id="editPassword" type="password" minlength="6" class="form-control" placeholder="Leave blank to keep current password" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button id="saveEditDriverBtn" type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let driversCache = [];
+  const editModalEl = document.getElementById("editDriverModal");
+  const editModal = new bootstrap.Modal(editModalEl);
+
+  function showFormAlert(msg, isError) {
+    const el = document.getElementById("driverFormAlert");
+    el.textContent = msg;
+    el.className = isError ? "alert alert-danger small" : "alert alert-success small";
+    el.classList.remove("hidden");
+  }
+
+  async function loadDrivers() {
+    try {
+      const data = await apiFetch("/api/admin/drivers");
+      const tbody = document.getElementById("driversTableBody");
+      driversCache = data.drivers || [];
+      if (!driversCache.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-muted-resq">No drivers found.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = driversCache.map((d) => `
+        <tr>
+          <td><strong>${escapeHtml(d.name)}</strong></td>
+          <td>${escapeHtml(d.username)}</td>
+          <td>${escapeHtml(d.phone || "-")}</td>
+          <td>
+            <strong>${escapeHtml(d.vehicle_number)}</strong>
+            ${d.vehicle_type ? `<br/><span class="text-muted-resq">${escapeHtml(d.vehicle_type)}</span>` : ""}
+          </td>
+          <td>${
+            d.status === "Online"
+              ? `<span class="status-badge st-badge-closed">Online</span>`
+              : d.status === "Busy"
+                ? `<span class="status-badge st-badge-assigned">Busy</span>`
+                : `<span class="status-badge st-badge-cancelled">Offline</span>`
+          }</td>
+          <td>
+            <div class="d-flex gap-1">
+              <button type="button" class="btn btn-outline-primary btn-sm" onclick="openEditDriver(${d.id})">Edit</button>
+              <button type="button" class="btn btn-outline-danger btn-sm" onclick="confirmDeleteDriver(${d.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  function openEditDriver(driverId) {
+    const d = driversCache.find((item) => item.id === driverId);
+    if (!d) return;
+    document.getElementById("editDriverId").value = d.id;
+    document.getElementById("editDriverTitle").textContent = `Edit Driver — ${d.name}`;
+    document.getElementById("editName").value = d.name || "";
+    document.getElementById("editPhone").value = d.phone || "";
+    document.getElementById("editVehicleNum").value = d.vehicle_number || "";
+    document.getElementById("editVehicleType").value = d.vehicle_type || "";
+    document.getElementById("editPassword").value = "";
+    editModal.show();
+  }
+
+  document.getElementById("editDriverForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("editDriverId").value;
+    const btn = document.getElementById("saveEditDriverBtn");
+    btn.disabled = true;
+    const payload = {
+      name: document.getElementById("editName").value.trim(),
+      phone: document.getElementById("editPhone").value.trim(),
+      vehicle_number: document.getElementById("editVehicleNum").value.trim(),
+      vehicle_type: document.getElementById("editVehicleType").value || "",
+    };
+    const pw = document.getElementById("editPassword").value;
+    if (pw) payload.password = pw;
+
+    try {
+      const res = await apiFetch(`/api/admin/drivers/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      editModal.hide();
+      showToast(`Updated driver '${res.driver.name}'`, "success");
+      await loadDrivers();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  function confirmDeleteDriver(driverId) {
+    const d = driversCache.find((item) => item.id === driverId);
+    if (!d) return;
+    openConfirmModal({
+      title: `Delete driver ${d.name}?`,
+      message: `Remove ${d.name} (${d.vehicle_number}) from active drivers. Drivers with active incidents cannot be deleted.`,
+      confirmText: "Delete Driver",
+      onConfirm: async () => {
+        try {
+          const res = await apiFetch(`/api/admin/drivers/${driverId}`, { method: "DELETE" });
+          showToast(res.message || "Driver deleted", "success");
+          await loadDrivers();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+    });
+  }
+
+  document.getElementById("addDriverForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("createDriverBtn");
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/admin/drivers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("dName").value.trim(),
+          phone: document.getElementById("dPhone").value.trim(),
+          username: document.getElementById("dUsername").value.trim(),
+          vehicle_number: document.getElementById("dVehicleNum").value.trim(),
+          vehicle_type: document.getElementById("dVehicleType").value || null,
+          password: document.getElementById("dPassword").value,
+        }),
+      });
+      showFormAlert(`Driver '${res.driver.name}' (${res.driver.vehicle_number}) created.`, false);
+      showToast("Driver account created", "success");
+      document.getElementById("addDriverForm").reset();
+      await loadDrivers();
+    } catch (err) {
+      showFormAlert(err.message, true);
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  loadDrivers();
+</script>
+{% endblock %}

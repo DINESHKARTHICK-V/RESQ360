@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESQ360 — Citizen Registration</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/css/bg_themes.css" />
+  <link rel="stylesheet" href="/static/css/premium_fx.css" />
+</head>
+<body data-bg-theme="login">
+  <header class="topbar">
+    <div class="brand">RESQ360 <span class="brand-badge">Emergency Response</span></div>
+    <div class="topbar-right">
+      <a href="/login" class="btn btn-sm btn-light-outline" style="text-decoration:none;">Sign In</a>
+    </div>
+  </header>
+
+  <main class="container-narrow" style="max-width:560px;">
+    <div class="card auth-card">
+      <h2>Create Emergency SOS Profile</h2>
+      <p class="muted">Your medical & emergency contact details are attached automatically on SOS and shared only with your assigned responder and control room.</p>
+
+      <div id="errorBox" class="alert alert-error hidden"></div>
+
+      <form id="registerForm">
+        <div class="grid-2">
+          <div>
+            <label for="name">Full Name *</label>
+            <input id="name" required placeholder="Enter full name" />
+          </div>
+          <div>
+            <label for="age">Age *</label>
+            <input id="age" type="number" min="1" max="120" required placeholder="26" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="email">Email (for login)</label>
+            <input id="email" type="email" placeholder="you@example.com" />
+          </div>
+          <div>
+            <label for="blood_group">Blood Group *</label>
+            <select id="blood_group" required>
+              <option value="">Select blood group</option>
+              <option value="A+">A+</option>
+              <option value="A-">A-</option>
+              <option value="B+">B+</option>
+              <option value="B-">B-</option>
+              <option value="AB+">AB+</option>
+              <option value="AB-">AB-</option>
+              <option value="O+">O+</option>
+              <option value="O-">O-</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="address">Home Address *</label>
+        <input id="address" required placeholder="Enter home address" />
+
+        <div class="grid-2">
+          <div>
+            <label for="emergency_contact_name">Emergency Contact Name *</label>
+            <input id="emergency_contact_name" required placeholder="Contact name" />
+          </div>
+          <div>
+            <label for="emergency_contact_phone">Emergency Contact Phone *</label>
+            <input id="emergency_contact_phone" required placeholder="+91-9000000000" />
+          </div>
+        </div>
+
+        <label for="medical_notes">Medical Notes / Allergies (Optional)</label>
+        <textarea id="medical_notes" rows="2" placeholder="Asthma, diabetes, allergies..."></textarea>
+
+        <label for="password">Password (min 6 characters) *</label>
+        <input id="password" type="password" minlength="6" required placeholder="Create password" />
+
+        <button type="submit" class="btn btn-danger" style="width:100%;">Register & Continue</button>
+      </form>
+
+      <p class="muted" style="margin-top:1rem; margin-bottom:0;">
+        Already registered? <a href="/login">Sign in here</a>
+      </p>
+    </div>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/js/bg_login_ecg.js"></script>
+  <script src="/static/js/bg_loader.js"></script>
+  <script src="/static/js/premium_fx.js"></script>
+  <script>
+    document.getElementById("registerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("errorBox");
+      errBox.classList.add("hidden");
+
+      const payload = {
+        name: document.getElementById("name").value.trim(),
+        age: Number(document.getElementById("age").value),
+        email: document.getElementById("email").value.trim() || null,
+        blood_group: document.getElementById("blood_group").value,
+        address: document.getElementById("address").value.trim(),
+        emergency_contact_name: document.getElementById("emergency_contact_name").value.trim(),
+        emergency_contact_phone: document.getElementById("emergency_contact_phone").value.trim(),
+        medical_notes: document.getElementById("medical_notes").value.trim() || null,
+        password: document.getElementById("password").value,
+      };
+
+      try {
+        await apiFetch("/api/register", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        window.location.href = "/user";
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    });
+  </script>
+</body>
+</html>

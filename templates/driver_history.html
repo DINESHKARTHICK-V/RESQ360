@@ -1,0 +1,65 @@
+{% set active_tab = 'history' %}
+{% extends "driver_base.html" %}
+{% block title %}RESQ360 — Driver Trip History{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-1">Completed Trip History</h1>
+      <p class="text-muted-resq small mb-0">Past rescue requests assigned to your ambulance unit.</p>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadTrips()">Refresh</button>
+  </div>
+
+  <div id="tripSkeleton">
+    <div class="skeleton skeleton-line" style="width: 80%;"></div>
+    <div class="skeleton skeleton-line" style="width: 60%;"></div>
+  </div>
+
+  <div id="tripList" class="d-flex flex-column gap-2"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function loadTrips() {
+    document.getElementById("tripSkeleton").classList.remove("hidden");
+    const list = document.getElementById("tripList");
+    list.innerHTML = "";
+    try {
+      const data = await apiFetch("/api/driver/history");
+      document.getElementById("tripSkeleton").classList.add("hidden");
+      const trips = data.trips || [];
+      if (!trips.length) {
+        list.innerHTML = `<div class="resq-surface-alt small text-muted-resq">No completed trips recorded yet.</div>`;
+        return;
+      }
+      list.innerHTML = trips.map((t) => `
+        <div class="resq-surface-alt">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+            <strong>Trip #${t.id}${t.emergency_type ? ` &bull; ${escapeHtml(t.emergency_type)}` : ""}</strong>
+            <div class="d-flex gap-1">
+              ${priorityBadgeHtml(t.predicted_severity, t.dispatch_priority)}
+              ${statusBadgeHtml(t.status)}
+            </div>
+          </div>
+          <div class="small text-muted-resq">
+            <strong>Date:</strong> ${escapeHtml(formatDateTime(t.created_at))} &bull;
+            <strong>Patient:</strong> ${escapeHtml((t.victim || {}).name)} (${escapeHtml((t.victim || {}).blood_group)})
+          </div>
+          <div class="small text-muted-resq">
+            <strong>Location:</strong> ${t.lat.toFixed(4)}, ${t.lng.toFixed(4)}
+          </div>
+        </div>
+      `).join("");
+    } catch (err) {
+      document.getElementById("tripSkeleton").classList.add("hidden");
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  loadTrips();
+</script>
+{% endblock %}

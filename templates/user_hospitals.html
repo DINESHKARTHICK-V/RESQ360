@@ -1,0 +1,197 @@
+{% set active_tab = 'hospitals' %}
+{% extends "user_base.html" %}
+{% block title %}RESQ360 — Nearby Hospitals{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <div>
+      <h1 class="h4 fw-bold mb-1">Nearby Hospitals</h1>
+      <p class="text-muted-resq small mb-0">Live OpenStreetMap Overpass lookup showing hospitals within 20 km of your live location.</p>
+    </div>
+    <button id="refreshHospitalsBtn" type="button" class="btn btn-outline-primary btn-sm">Refresh GPS &amp; Search</button>
+  </div>
+
+  <div id="hospLoading" class="alert alert-info d-flex align-items-center gap-2 small mb-3 hidden">
+    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+    <span id="hospLoadingText">Requesting GPS location...</span>
+  </div>
+
+  <div id="hospStatus" class="alert alert-info small mb-3 hidden"></div>
+
+  <div id="hospError" class="alert alert-danger small mb-3 hidden">
+    <div id="hospErrorTitle" class="fw-bold mb-1">Unable to load hospitals</div>
+    <div id="hospErrorMsg" class="mb-2"></div>
+    <div id="hospErrorHelp" class="mb-2 hidden">
+      Click the lock/info icon in your browser address bar &rarr; <strong>Site settings</strong> &rarr; set <strong>Location</strong> to <strong>Allow</strong>, then retry.
+      (Browser geolocation requires <code>localhost</code> or <code>HTTPS</code>.)
+    </div>
+    <button id="retryHospitalsBtn" type="button" class="btn btn-danger btn-sm">Retry</button>
+  </div>
+
+  <div id="hospSkeleton" class="hidden">
+    <div class="skeleton skeleton-line" style="width: 70%;"></div>
+    <div class="skeleton skeleton-line" style="width: 55%;"></div>
+    <div class="skeleton skeleton-line" style="width: 80%;"></div>
+  </div>
+
+  <div id="hospMapWrap" class="hidden mb-3">
+    <div id="hospMap" class="map-box"></div>
+  </div>
+
+  <div id="hospList" class="d-flex flex-column gap-2"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  let map = null;
+  let layerGroup = null;
+
+  function setLoading(show, text = "Loading...") {
+    document.getElementById("hospLoading").classList.toggle("hidden", !show);
+    document.getElementById("hospSkeleton").classList.toggle("hidden", !show);
+    document.getElementById("hospLoadingText").textContent = text;
+  }
+
+  function showHospError(title, msg, showPermissionHelp = false) {
+    setLoading(false);
+    document.getElementById("hospStatus").classList.add("hidden");
+    document.getElementById("hospErrorTitle").textContent = title;
+    document.getElementById("hospErrorMsg").textContent = msg;
+    document.getElementById("hospErrorHelp").classList.toggle("hidden", !showPermissionHelp);
+    document.getElementById("hospError").classList.remove("hidden");
+  }
+
+  function renderHospitals(userLat, userLng, hospitals, radiusKm) {
+    setLoading(false);
+    document.getElementById("hospError").classList.add("hidden");
+
+    const list = document.getElementById("hospList");
+    if (!hospitals.length) {
+      document.getElementById("hospMapWrap").classList.add("hidden");
+      list.innerHTML = `
+        <div class="resq-surface-alt small text-muted-resq">
+          No hospitals found within 20 km of (${userLat.toFixed(4)}, ${userLng.toFixed(4)}).
+        </div>`;
+      return;
+    }
+
+    document.getElementById("hospMapWrap").classList.remove("hidden");
+    if (!map) {
+      map = L.map("hospMap").setView([userLat, userLng], 13);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+      layerGroup = L.layerGroup().addTo(map);
+    }
+    layerGroup.clearLayers();
+
+    const bounds = [[userLat, userLng]];
+    L.circleMarker([userLat, userLng], {
+      radius: 9, color: "#B71C1C", fillColor: "#E53935", fillOpacity: 0.95,
+    }).bindPopup("Your Location").addTo(layerGroup);
+
+    function formatHospDist(kmVal) {
+      const km = Number(kmVal);
+      if (km < 1) return `${Math.round(km * 1000)} m`;
+      return `${km.toFixed(1)} km`;
+    }
+
+    hospitals.forEach((h) => {
+      const dStr = formatHospDist(h.distance_km);
+      L.circleMarker([h.lat, h.lng], {
+        radius: 8, color: "#1E3A8A", fillColor: "#2563EB", fillOpacity: 0.9,
+      }).bindPopup(`<strong>${escapeHtml(h.name)}</strong><br/>${dStr} away`).addTo(layerGroup);
+      bounds.push([h.lat, h.lng]);
+    });
+    map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    setTimeout(() => map.invalidateSize(), 120);
+
+    list.innerHTML = hospitals.map((h) => `
+      <div class="resq-surface-alt d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          <div class="fw-bold">${escapeHtml(h.name)}</div>
+          <div class="small text-muted-resq">
+            ${formatHospDist(h.distance_km)} away${h.address ? ` &bull; ${escapeHtml(h.address)}` : ""}
+          </div>
+        </div>
+        <div class="d-flex gap-2">
+          ${h.phone ? `<a class="btn btn-success btn-sm" href="tel:${escapeHtml(h.phone)}">Call</a>` : ""}
+          <a class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer"
+             href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.lat)},${encodeURIComponent(h.lng)}">
+            Directions
+          </a>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function loadNearbyHospitals() {
+    document.getElementById("hospError").classList.add("hidden");
+    document.getElementById("hospStatus").classList.add("hidden");
+    document.getElementById("hospList").innerHTML = "";
+    setLoading(true, "Requesting browser GPS location...");
+
+    if (!navigator.geolocation) {
+      showHospError("Geolocation Unsupported", "Your browser does not support geolocation.", false);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setLoading(true, "Searching nearby hospitals...");
+        try {
+          const data = await apiFetch(
+            `/api/hospitals/nearby?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+            { timeoutMs: 60000 }
+          );
+          const count = (data.hospitals || []).length;
+          const statusEl = document.getElementById("hospStatus");
+          statusEl.textContent =
+            `${count} hospital${count === 1 ? "" : "s"} within 20 km (${data.source}${data.cached ? ", cached" : ""}).`;
+          statusEl.classList.remove("hidden");
+          renderHospitals(lat, lng, data.hospitals || [], data.searched_radius_km);
+        } catch (err) {
+          if (err.status === 401) window.location.href = "/login";
+          else showHospError("Hospital Lookup Failed", err.message, false);
+        }
+      },
+      (err) => {
+        if (err.code === 1) {
+          showHospError(
+            "Location Permission Denied",
+            "Browser location access was blocked. Allow location access to find nearby hospitals.",
+            true
+          );
+        } else if (err.code === 2) {
+          showHospError(
+            "Location Position Unavailable",
+            "Your device could not determine its GPS/network position. Check OS location services or DevTools Sensors.",
+            false
+          );
+        } else if (err.code === 3) {
+          showHospError(
+            "Location Request Timed Out",
+            "GPS took longer than 10 seconds to respond. Please retry.",
+            false
+          );
+        } else {
+          showHospError("Location Error", err.message || "Unable to acquire location.", false);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  }
+
+  document.getElementById("refreshHospitalsBtn").addEventListener("click", loadNearbyHospitals);
+  document.getElementById("retryHospitalsBtn").addEventListener("click", loadNearbyHospitals);
+  loadNearbyHospitals();
+</script>
+{% endblock %}

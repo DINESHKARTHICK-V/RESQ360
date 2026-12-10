@@ -1,0 +1,48 @@
+{
+  "best_model_name": "Gradient Boosting (Tuned)",
+  "class_labels": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "severity_note": "In US Accidents, Severity 1-4 measures traffic impact delay (1=short delay, 4=long delay), not medical injury severity.",
+  "feature_columns": [
+    "Start_Lat",
+    "Start_Lng",
+    "Temperature(F)",
+    "Wind_Chill(F)",
+    "Humidity(%)",
+    "Pressure(in)",
+    "Visibility(mi)",
+    "Wind_Speed(mph)",
+    "Precipitation(in)",
+    "hour",
+    "day_of_week",
+    "month",
+    "is_weekend",
+    "is_rush_hour",
+    "is_night",
+    "State",
+    "weather_group",
+    "Amenity",
+    "Bump",
+    "Crossing",
+    "Give_Way",
+    "Junction",
+    "No_Exit",
+    "Railway",
+    "Roundabout",
+    "Station",
+    "Stop",
+    "Traffic_Calming",
+    "Traffic_Signal",
+    "Turning_Loop"
+  ],
+  "tuned_params": {
+    "clf__min_samples_leaf": 20,
+    "clf__max_iter": 150,
+    "clf__max_depth": 10,
+    "clf__learning_rate": 0.15
+  }
+}

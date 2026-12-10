@@ -1,0 +1,558 @@
+{% set active_tab = 'home' %}
+{% extends "user_base.html" %}
+{% block title %}RESQ360 — Citizen SOS Home{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <div id="greetingSkeleton">
+    <div class="skeleton skeleton-line" style="width: 55%; height: 22px;"></div>
+    <div class="skeleton skeleton-line" style="width: 35%; margin-bottom: 0;"></div>
+  </div>
+  <div id="greetingContent" class="hidden d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <h1 class="h4 fw-bold mb-1" id="greetingTitle">Hello</h1>
+      <div class="text-muted-resq small" id="greetingSub">Ready for instant emergency response</div>
+    </div>
+    <span class="status-badge sev-badge-4" id="bloodBadge">Blood: --</span>
+  </div>
+</section>
+
+<!-- Idle / Trigger SOS Stage -->
+<section id="sosStageCard" class="resq-card hero-glow-card sos-stage">
+  <svg class="hero-scene-svg mb-2" viewBox="0 0 340 68" aria-hidden="true">
+    <g class="hero-skyline-scroll" opacity="0.28" fill="#64748B">
+      <rect x="10" y="24" width="18" height="32"/><rect x="34" y="14" width="22" height="42"/><rect x="64" y="28" width="16" height="28"/>
+      <rect x="92" y="10" width="24" height="46"/><rect x="124" y="22" width="20" height="34"/><rect x="170" y="24" width="18" height="32"/>
+      <rect x="194" y="14" width="22" height="42"/><rect x="224" y="28" width="16" height="28"/><rect x="252" y="10" width="24" height="46"/>
+      <rect x="284" y="22" width="20" height="34"/>
+    </g>
+    <rect x="0" y="54" width="340" height="6" rx="3" fill="#1E293B"/>
+    <line x1="12" y1="57" x2="328" y2="57" stroke="#FACC15" stroke-width="2" stroke-dasharray="14 10"/>
+    <g class="hero-amb-drive">
+      <rect x="120" y="34" width="44" height="20" rx="5" fill="#FFFFFF" stroke="#1E293B" stroke-width="1.5"/>
+      <rect x="150" y="38" width="12" height="8" rx="2" fill="#93C5FD"/>
+      <rect x="128" y="40" width="8" height="3" fill="#E53935"/><rect x="130.5" y="37.5" width="3" height="8" fill="#E53935"/>
+      <rect x="136" y="31" width="6" height="3" rx="1" class="siren-bar-red" fill="#E53935"/>
+      <rect x="142" y="31" width="6" height="3" rx="1" class="siren-bar-blue" fill="#2563EB"/>
+      <circle cx="130" cy="55" r="4" fill="#0F172A"/><circle cx="154" cy="55" r="4" fill="#0F172A"/>
+    </g>
+    <circle cx="275" cy="34" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+  </svg>
+  <div class="sos-hero-wrap">
+    <span class="sos-conic-glow" aria-hidden="true"></span>
+    <button id="sosBtn" class="sos-hero-btn" type="button">SOS</button>
+  </div>
+  <p id="sosHint" class="text-muted-resq small mb-2">
+    Press and hold/tap SOS for emergency rescue. A 5-second cancelable countdown starts first.
+  </p>
+
+  <div id="countdownBox" class="resq-surface-alt w-100 mt-2 hidden" style="max-width: 360px; border-color: #FCA5A5;">
+    <div class="fw-semibold text-danger mb-2">Sending SOS in</div>
+    <div class="countdown-ring-wrap mb-2" style="width: 88px; height: 88px;">
+      <svg class="countdown-ring-svg" width="88" height="88" viewBox="0 0 88 88">
+        <circle cx="44" cy="44" r="38" stroke="#FECACA" stroke-width="6" fill="none"></circle>
+        <circle id="sosCountdownRing" cx="44" cy="44" r="38" stroke="#E53935" stroke-width="6" fill="none"
+                stroke-dasharray="238.76" stroke-dashoffset="0" stroke-linecap="round"
+                style="transition: stroke-dashoffset 0.9s linear;"></circle>
+      </svg>
+      <span id="countdownNum" class="countdown-ring-text fs-2">5</span>
+    </div>
+    <button id="cancelCountdownBtn" type="button" class="btn btn-outline-secondary w-100">Cancel Countdown</button>
+  </div>
+
+  <div id="geoErrorBox" class="alert alert-danger text-start w-100 mt-3 hidden" role="alert">
+    <strong>Location Access Needed</strong>
+    <div id="geoErrorMsg" class="small my-1"></div>
+    <div class="small">
+      Click the lock/info icon in your browser bar &rarr; <strong>Site settings</strong> &rarr; set <strong>Location</strong> to <strong>Allow</strong>, then retry.
+      (Browser geolocation requires <code>localhost</code> or <code>HTTPS</code>.)
+    </div>
+  </div>
+</section>
+
+<!-- Current Status Card (Idle Summary) -->
+<section id="idleStatusCard" class="resq-card">
+  <div class="d-flex justify-content-between align-items-center">
+    <div>
+      <div class="small text-muted-resq text-uppercase fw-bold">Current Status</div>
+      <div class="fw-bold" id="idleStatusText">Standby — No active emergency</div>
+    </div>
+    <span class="status-badge st-badge-closed">Protected</span>
+  </div>
+</section>
+
+<!-- Active SOS & Live Tracking Screen -->
+<section id="trackingCard" class="resq-card hidden">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <div>
+      <span class="small text-muted-resq text-uppercase fw-bold">Active Emergency</span>
+      <h2 class="h5 fw-bold mb-0">Incident #<span id="incId">-</span></h2>
+    </div>
+    <div id="incBadges" class="d-flex flex-wrap gap-1"></div>
+  </div>
+
+  <div id="searchingBanner" class="alert alert-warning d-flex align-items-center gap-2 py-2 px-3 small fw-semibold hidden">
+    <span class="radar-sonar" aria-hidden="true"></span>
+    <span id="searchingText">Contacting the nearest ambulance...</span>
+  </div>
+
+  <!-- Status Stepper -->
+  <div class="stepper" id="statusStepper">
+    <div class="stepper-track"><div id="stepperFill" class="stepper-fill"></div></div>
+    <div class="step-item" data-step="Reported"><div class="step-dot">1</div><div class="step-label">Reported</div></div>
+    <div class="step-item" data-step="Assigned"><div class="step-dot">2</div><div class="step-label">Assigned</div></div>
+    <div class="step-item" data-step="On the way"><div class="step-dot">3</div><div class="step-label">On the way</div></div>
+    <div class="step-item" data-step="Reached"><div class="step-dot">4</div><div class="step-label">Reached</div></div>
+    <div class="step-item" data-step="Hospital"><div class="step-dot">5</div><div class="step-label">Hospital</div></div>
+  </div>
+
+  <div class="resq-surface-alt mb-3">
+    <div class="small fw-semibold" id="agenciesLine">Agencies: -</div>
+    <div class="small text-muted-resq" id="priorityNoteLine"></div>
+  </div>
+
+  <!-- Driver Card (Shown when assigned) -->
+  <div id="driverCard" class="resq-surface-alt mb-3 hidden" style="border-color: #93C5FD;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <div class="small text-muted-resq fw-bold text-uppercase">Assigned Ambulance</div>
+        <div class="fw-bold fs-6" id="driverName">-</div>
+        <div class="small text-muted-resq" id="driverVehicle">-</div>
+        <div class="small fw-semibold text-primary mt-1" id="driverEta">Calculating distance &amp; ETA...</div>
+      </div>
+      <a id="driverCallBtn" href="#" class="btn btn-success disabled" aria-disabled="true">
+        &#128222; Call Driver
+      </a>
+    </div>
+  </div>
+
+  <!-- Optional Emergency Type Chips & Note -->
+  <div id="extraDetailsBox" class="resq-surface-alt mb-3">
+    <div class="small fw-bold mb-2">Optional: Help responders prepare (not required)</div>
+    <div class="chip-group mb-2" id="typeChips">
+      <button type="button" class="chip-btn" data-type="Accident">Accident</button>
+      <button type="button" class="chip-btn" data-type="Medical">Medical</button>
+      <button type="button" class="chip-btn" data-type="Fire">Fire</button>
+      <button type="button" class="chip-btn" data-type="Other">Other</button>
+    </div>
+    <div class="input-group">
+      <input id="userNoteInput" type="text" class="form-control" maxlength="500" placeholder="Optional note (e.g., landmark, consciousness, bleeding)..." />
+      <button id="saveDetailsBtn" type="button" class="btn btn-primary">Save</button>
+    </div>
+  </div>
+
+  <!-- Reached Celebration Banner -->
+  <div id="reachedCelebration" class="reached-celebration mb-3 hidden">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="reached-check-path" d="M20 6L9 17l-5-5" />
+    </svg>
+    <span>Ambulance has reached your location!</span>
+  </div>
+
+  <!-- Live Leaflet Map -->
+  <div class="map-shell mb-3">
+    <div id="userEtaOverlay" class="map-eta-overlay hidden"></div>
+    <button id="userRecenterBtn" type="button" class="map-recenter-btn hidden">Recenter</button>
+    <div id="userMap" class="map-box"></div>
+  </div>
+
+  <div class="d-flex justify-content-end">
+    <button id="cancelSosBtn" type="button" class="btn btn-outline-danger btn-sm">Cancel Active SOS</button>
+  </div>
+</section>
+
+<!-- Quick Access Tiles -->
+<section class="mb-2">
+  <h2 class="h6 fw-bold text-muted-resq text-uppercase mb-2">Quick Access</h2>
+  <div class="tile-grid">
+    <a href="/user/profile" class="quick-tile">
+      <span class="tile-icon">&#129656;</span>
+      <span class="tile-title">Medical ID</span>
+      <span class="tile-sub">Blood group, allergies &amp; ICE</span>
+    </a>
+    <a href="/user/hospitals" class="quick-tile">
+      <span class="tile-icon">&#127973;</span>
+      <span class="tile-title">Nearby Hospitals</span>
+      <span class="tile-sub">Live OpenStreetMap lookup</span>
+    </a>
+    <a href="/user/first-aid" class="quick-tile">
+      <span class="tile-icon">&#129657;</span>
+      <span class="tile-title">First-Aid Tips</span>
+      <span class="tile-sub">CPR, bleeding &amp; spinal care</span>
+    </a>
+    <a href="/user/history" class="quick-tile">
+      <span class="tile-icon">&#128337;</span>
+      <span class="tile-title">SOS History</span>
+      <span class="tile-sub">Past incidents &amp; response</span>
+    </a>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/js/map_live.js"></script>
+<script>
+  const STEP_ORDER = ["Reported", "Assigned", "On the way", "Reached", "Hospital"];
+  let countdownTimer = null;
+  let pollTimer = null;
+  let map = null;
+  let userMarker = null;
+  let driverMarker = null;
+  let routeCtrl = null;
+  let autoFollow = true;
+  let lastStatus = null;
+  let activeIncident = null;
+  let selectedType = null;
+
+  const sosBtn = document.getElementById("sosBtn");
+  const countdownBox = document.getElementById("countdownBox");
+  const countdownNum = document.getElementById("countdownNum");
+  const geoErrorBox = document.getElementById("geoErrorBox");
+
+  async function init() {
+    try {
+      const me = await apiFetch("/api/me");
+      document.getElementById("greetingSkeleton").classList.add("hidden");
+      document.getElementById("greetingContent").classList.remove("hidden");
+      document.getElementById("greetingTitle").textContent = `Hello, ${me.user.name}`;
+      const prof = me.user.profile || {};
+      document.getElementById("bloodBadge").textContent = `Blood: ${prof.blood_group || "--"}`;
+      document.getElementById("greetingSub").textContent = prof.emergency_contact_name
+        ? `ICE: ${prof.emergency_contact_name} (${prof.emergency_contact_phone || ""})`
+        : "Medical ID attached automatically on SOS";
+      await pollMyIncident();
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+    }
+  }
+
+  function ensureMap(lat, lng) {
+    if (!map) {
+      map = L.map("userMap").setView([lat, lng], 15);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+      map.on("dragstart", () => {
+        autoFollow = false;
+        document.getElementById("userRecenterBtn").classList.remove("hidden");
+      });
+      routeCtrl = new LiveRouteController(map, {
+        etaBox: document.getElementById("userEtaOverlay"),
+      });
+    }
+    if (!userMarker) {
+      userMarker = L.marker([lat, lng], {
+        icon: createUserPulseIcon(),
+        zIndexOffset: 400,
+      }).addTo(map).bindPopup("Your SOS Location");
+    } else {
+      userMarker.setLatLng([lat, lng]);
+    }
+    setTimeout(() => map.invalidateSize(), 120);
+  }
+
+  document.getElementById("userRecenterBtn").addEventListener("click", () => {
+    autoFollow = true;
+    document.getElementById("userRecenterBtn").classList.add("hidden");
+    if (map && driverMarker && userMarker) {
+      map.fitBounds([[userMarker.getLatLng().lat, userMarker.getLatLng().lng], [driverMarker.lat, driverMarker.lng]], {
+        padding: [40, 40],
+        maxZoom: 16,
+      });
+    } else if (map && userMarker) {
+      map.panTo(userMarker.getLatLng(), { animate: !RESQ_REDUCED_MOTION });
+    }
+  });
+
+  function renderStepper(status) {
+    let idx = STEP_ORDER.indexOf(status);
+    if (status === "Closed") idx = STEP_ORDER.length;
+    const fillPct = idx <= 0 ? 0 : Math.min(100, (idx / (STEP_ORDER.length - 1)) * 100);
+    const fillEl = document.getElementById("stepperFill");
+    if (fillEl) fillEl.style.width = `${fillPct}%`;
+
+    document.querySelectorAll("#statusStepper .step-item").forEach((el, i) => {
+      el.classList.remove("done", "current");
+      const dot = el.querySelector(".step-dot");
+      if (idx > i) {
+        el.classList.add("done");
+        if (dot) dot.innerHTML = "&#10003;";
+      } else {
+        if (dot) dot.textContent = String(i + 1);
+        if (idx === i) el.classList.add("current");
+      }
+    });
+  }
+
+  function syncTypeChips(typeVal) {
+    selectedType = typeVal || null;
+    document.querySelectorAll("#typeChips .chip-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.type === selectedType);
+    });
+  }
+
+  function renderIncident(inc) {
+    const sosStageCard = document.getElementById("sosStageCard");
+    const idleCard = document.getElementById("idleStatusCard");
+    const trackingCard = document.getElementById("trackingCard");
+
+    if (!inc || inc.status === "Closed" || inc.status === "Cancelled") {
+      activeIncident = null;
+      lastStatus = null;
+      if (driverMarker) { driverMarker.destroy(); driverMarker = null; }
+      if (routeCtrl) routeCtrl.destroy();
+      document.getElementById("userEtaOverlay").classList.add("hidden");
+      document.getElementById("reachedCelebration").classList.add("hidden");
+      sosStageCard.classList.remove("hidden");
+      idleCard.classList.remove("hidden");
+      trackingCard.classList.add("hidden");
+      sosBtn.disabled = false;
+      if (inc) {
+        document.getElementById("idleStatusText").textContent =
+          `Last SOS #${inc.id}: ${inc.status} (${formatDateTime(inc.updated_at)})`;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      return;
+    }
+
+    activeIncident = inc;
+    sosStageCard.classList.add("hidden");
+    idleCard.classList.add("hidden");
+    trackingCard.classList.remove("hidden");
+
+    document.getElementById("incId").textContent = inc.id;
+    document.getElementById("incBadges").innerHTML =
+      `${priorityBadgeHtml(inc.predicted_severity, inc.dispatch_priority)} ${statusBadgeHtml(inc.status)}`;
+    document.getElementById("agenciesLine").textContent =
+      `Recommended Agencies: ${(inc.recommended_agencies || []).join(", ")}`;
+    document.getElementById("priorityNoteLine").textContent = inc.priority_note || "";
+
+    renderStepper(inc.status);
+
+    const reachedEl = document.getElementById("reachedCelebration");
+    if (inc.status === "Reached") {
+      if (lastStatus !== "Reached") {
+        // Re-trigger short celebration animation cleanly
+        reachedEl.classList.add("hidden");
+        void reachedEl.offsetWidth;
+      }
+      reachedEl.classList.remove("hidden");
+    } else {
+      reachedEl.classList.add("hidden");
+    }
+    lastStatus = inc.status;
+
+    const searchingBanner = document.getElementById("searchingBanner");
+    if (inc.status === "Reported") {
+      searchingBanner.classList.remove("hidden");
+      document.getElementById("searchingText").textContent =
+        "Contacting the nearest ambulance...";
+    } else if (inc.status === "Unassigned - needs admin") {
+      searchingBanner.classList.remove("hidden");
+      document.getElementById("searchingText").textContent =
+        "No driver accepted automatically — Control Room Admin has been alerted.";
+    } else {
+      searchingBanner.classList.add("hidden");
+    }
+
+    if (document.activeElement !== document.getElementById("userNoteInput")) {
+      document.getElementById("userNoteInput").value = inc.user_note || "";
+    }
+    syncTypeChips(inc.emergency_type);
+
+    ensureMap(inc.lat, inc.lng);
+
+    const driverCard = document.getElementById("driverCard");
+    if (inc.assigned_driver) {
+      const d = inc.assigned_driver;
+      driverCard.classList.remove("hidden");
+      document.getElementById("driverName").textContent = d.name;
+      document.getElementById("driverVehicle").textContent = `Vehicle: ${d.vehicle_number}`;
+
+      const callBtn = document.getElementById("driverCallBtn");
+      if (d.phone) {
+        callBtn.href = `tel:${d.phone}`;
+        callBtn.classList.remove("disabled");
+        callBtn.removeAttribute("aria-disabled");
+      } else {
+        callBtn.href = "#";
+        callBtn.classList.add("disabled");
+      }
+
+      if (d.last_lat !== null && d.last_lng !== null) {
+        const distKm = haversineKm(inc.lat, inc.lng, d.last_lat, d.last_lng);
+        const etaMin = estimateEtaMinutes(distKm);
+        document.getElementById("driverEta").textContent =
+          `~${distKm.toFixed(2)} km away • ~${etaMin} min`;
+
+        if (!driverMarker) {
+          driverMarker = new LiveAmbulanceMarker(map, d.last_lat, d.last_lng, {
+            showTrail: true,
+            statusClass: "amb-ring-online",
+            popup: `Ambulance ${escapeHtml(d.vehicle_number)}`,
+          });
+          map.fitBounds([[inc.lat, inc.lng], [d.last_lat, d.last_lng]], { padding: [40, 40], maxZoom: 16 });
+        } else {
+          driverMarker.moveTo(d.last_lat, d.last_lng);
+          if (autoFollow) {
+            map.panTo([d.last_lat, d.last_lng], { animate: !RESQ_REDUCED_MOTION, duration: 0.9 });
+          }
+        }
+        if (routeCtrl) {
+          routeCtrl.updateRoute(d.last_lat, d.last_lng, inc.lat, inc.lng);
+        }
+      } else {
+        document.getElementById("driverEta").textContent = "Waiting for ambulance GPS...";
+      }
+    } else {
+      driverCard.classList.add("hidden");
+    }
+
+    if (!pollTimer) {
+      pollTimer = setInterval(pollMyIncident, 3000);
+    }
+  }
+
+  async function pollMyIncident() {
+    try {
+      const data = await apiFetch("/api/incidents/my");
+      renderIncident(data.incident);
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+    }
+  }
+
+  function triggerSosWithGps() {
+    geoErrorBox.classList.add("hidden");
+    if (!navigator.geolocation) {
+      document.getElementById("geoErrorMsg").textContent = "Geolocation is not supported by this browser.";
+      geoErrorBox.classList.remove("hidden");
+      sosBtn.disabled = false;
+      return;
+    }
+
+    document.getElementById("sosHint").textContent = "Acquiring high-accuracy GPS...";
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await apiFetch("/api/sos", {
+            method: "POST",
+            body: JSON.stringify({
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+            }),
+          });
+          showToast(`SOS #${res.incident.id} sent — contacting the nearest ambulance...`, "success");
+          renderIncident(res.incident);
+        } catch (err) {
+          showToast(err.message, "error");
+          sosBtn.disabled = false;
+        }
+      },
+      (err) => {
+        document.getElementById("geoErrorMsg").textContent = err.message || "Location permission denied.";
+        geoErrorBox.classList.remove("hidden");
+        document.getElementById("sosHint").textContent = "Location failed. Enable GPS and try again.";
+        sosBtn.disabled = false;
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  }
+
+  sosBtn.addEventListener("click", () => {
+    if (countdownTimer) return;
+    geoErrorBox.classList.add("hidden");
+    sosBtn.disabled = true;
+    let sec = 5;
+    const ring = document.getElementById("sosCountdownRing");
+    const circ = 238.76;
+    countdownNum.textContent = sec;
+    if (ring) ring.style.strokeDashoffset = "0";
+    countdownBox.classList.remove("hidden");
+    countdownTimer = setInterval(() => {
+      sec -= 1;
+      countdownNum.textContent = sec;
+      if (ring) ring.style.strokeDashoffset = String(circ * (1 - sec / 5));
+      if (sec <= 0) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+        countdownBox.classList.add("hidden");
+        triggerSosWithGps();
+      }
+    }, 1000);
+  });
+
+  document.getElementById("cancelCountdownBtn").addEventListener("click", () => {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+    countdownBox.classList.add("hidden");
+    sosBtn.disabled = false;
+    showToast("SOS countdown cancelled");
+  });
+
+  document.querySelectorAll("#typeChips .chip-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const nextType = selectedType === btn.dataset.type ? null : btn.dataset.type;
+      syncTypeChips(nextType);
+      if (!activeIncident) return;
+      try {
+        const res = await apiFetch(`/api/sos/${activeIncident.id}/details`, {
+          method: "PATCH",
+          body: JSON.stringify({ emergency_type: nextType }),
+        });
+        activeIncident = res.incident;
+        showToast("Emergency type updated", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  document.getElementById("saveDetailsBtn").addEventListener("click", async () => {
+    if (!activeIncident) return;
+    try {
+      const res = await apiFetch(`/api/sos/${activeIncident.id}/details`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          emergency_type: selectedType,
+          user_note: document.getElementById("userNoteInput").value.trim(),
+        }),
+      });
+      activeIncident = res.incident;
+      showToast("Note shared with rescue team", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  document.getElementById("cancelSosBtn").addEventListener("click", () => {
+    if (!activeIncident) return;
+    openConfirmModal({
+      title: "Cancel Active SOS?",
+      message: "Only cancel if the emergency has been resolved or was triggered by mistake.",
+      confirmText: "Yes, Cancel SOS",
+      onConfirm: async () => {
+        try {
+          const res = await apiFetch(`/api/sos/${activeIncident.id}/cancel`, { method: "POST" });
+          showToast("SOS cancelled");
+          renderIncident(res.incident);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+    });
+  });
+
+  init();
+</script>
+{% endblock %}

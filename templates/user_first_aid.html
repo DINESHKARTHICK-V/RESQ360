@@ -1,0 +1,43 @@
+{% set active_tab = 'first_aid' %}
+{% extends "user_base.html" %}
+{% block title %}RESQ360 — First-Aid Tips{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <h1 class="h4 fw-bold mb-2">First-Aid Quick Reference</h1>
+  <p class="small fw-semibold mb-3">Call 108 or 112 first.</p>
+
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="resq-surface-alt h-100">
+        <h2 class="h6 fw-bold">1. Stay Calm &amp; Check Scene Safety</h2>
+        <p class="small text-muted-resq mb-0">Ensure traffic, fire, or electrical hazards are clear before approaching. Keep your voice calm and reassure the injured person that help is on the way.</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="resq-surface-alt h-100">
+        <h2 class="h6 fw-bold">2. Control Bleeding with Direct Pressure</h2>
+        <p class="small text-muted-resq mb-0">Press firmly and continuously over the wound using a clean cloth or sterile gauze. Do not remove soaked dressings; add fresh layers on top.</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="resq-surface-alt h-100">
+        <h2 class="h6 fw-bold">3. Do Not Move Suspected Spinal Injuries</h2>
+        <p class="small text-muted-resq mb-0">If a neck, head, or back injury is possible (e.g., high-speed crash or fall), keep the person still and avoid twisting their neck unless there is immediate danger like fire.</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="resq-surface-alt h-100">
+        <h2 class="h6 fw-bold">4. CPR Basics (Unresponsive &amp; Not Breathing)</h2>
+        <p class="small text-muted-resq mb-0">If someone is unresponsive and not breathing normally, call emergency services on speaker and push hard and fast in the center of the chest (~100–120 compressions/min).</p>
+      </div>
+    </div>
+    <div class="col-12">
+      <div class="resq-surface-alt">
+        <h2 class="h6 fw-bold">5. Call Professionals &amp; Keep Your Phone Free</h2>
+        <p class="small text-muted-resq mb-0">Keep your phone line clear after triggering SOS so the assigned ambulance driver or rescue team can reach you for landmarks or gate access.</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESQ360 — Sign In</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/css/bg_themes.css" />
+  <link rel="stylesheet" href="/static/css/premium_fx.css" />
+</head>
+<body data-bg-theme="login">
+  <header class="topbar">
+    <div class="brand">RESQ360 <span class="brand-badge">Emergency Response</span></div>
+    <div class="topbar-right">
+      <a href="/register" class="btn btn-sm btn-light-outline" style="text-decoration:none;">Create Account</a>
+    </div>
+  </header>
+
+  <main class="container-narrow">
+    <div class="card auth-card">
+      <h2>Sign In to RESQ360</h2>
+      <p class="muted">Sign in as a citizen, ambulance driver, or control-room administrator.</p>
+
+      <div id="errorBox" class="alert alert-error hidden"></div>
+
+      <form id="loginForm">
+        <label for="identifier">Email, Phone, or Username</label>
+        <input id="identifier" name="identifier" type="text" required placeholder="Email or username" />
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required placeholder="Password" />
+
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
+      </form>
+
+      <p class="muted" style="margin-top:1rem; margin-bottom:0;">
+        New citizen user? <a href="/register">Register your medical SOS profile</a>
+      </p>
+    </div>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/js/bg_login_ecg.js"></script>
+  <script src="/static/js/bg_loader.js"></script>
+  <script src="/static/js/premium_fx.js"></script>
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("errorBox");
+      errBox.classList.add("hidden");
+      try {
+        const res = await apiFetch("/api/login", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: document.getElementById("identifier").value.trim(),
+            password: document.getElementById("password").value,
+          }),
+        });
+        window.location.href = roleHomePath(res.user.role);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    });
+  </script>
+</body>
+</html>

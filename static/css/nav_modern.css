@@ -1,0 +1,340 @@
+/* Modern Commercial Navigation System — RESQ360 (User, Driver, Admin) */
+
+:root {
+  --nav-glass-bg: rgba(15, 23, 42, 0.92);
+  --nav-glass-border: rgba(255, 255, 255, 0.14);
+  --nav-text: #E2E8F0;
+  --nav-text-active: #FFFFFF;
+  --nav-active-grad: linear-gradient(135deg, #0D9488, #DC2626);
+  --nav-glow: rgba(13, 148, 136, 0.42);
+  --nav-focus: #38BDF8;
+}
+
+body[data-bg-theme="user"] {
+  --nav-glass-bg: rgba(15, 23, 42, 0.92);
+  --nav-active-grad: linear-gradient(135deg, #0F766E, #DC2626);
+  --nav-glow: rgba(220, 38, 38, 0.36);
+}
+
+body[data-bg-theme="driver"] {
+  --nav-glass-bg: rgba(11, 18, 32, 0.93);
+  --nav-active-grad: linear-gradient(135deg, #DC2626, #2563EB);
+  --nav-glow: rgba(37, 99, 235, 0.4);
+}
+
+body[data-bg-theme="admin"] {
+  --nav-glass-bg: rgba(10, 16, 31, 0.93);
+  --nav-active-grad: linear-gradient(135deg, #0E7490, #047857);
+  --nav-glow: rgba(14, 116, 144, 0.42);
+}
+
+/* Ensure enough bottom clearance for floating mobile dock */
+@media (max-width: 767.98px) {
+  body {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Top App Bar refinements */
+.app-topbar {
+  background: var(--nav-glass-bg);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-bottom: 1px solid var(--nav-glass-border);
+  overflow: visible;
+}
+
+/* Desktop / Tablet Pill Navigation */
+.desktop-nav {
+  position: relative;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 0.25rem;
+}
+
+.desktop-nav .nav-slider,
+.mobile-bottom-nav .nav-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--nav-active-grad);
+  box-shadow: 0 4px 16px var(--nav-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.2s ease;
+  z-index: 0;
+}
+
+.mobile-bottom-nav .nav-slider {
+  border-radius: 16px;
+}
+
+.desktop-nav a,
+.nav-logout-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  color: var(--nav-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: visible;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease, opacity 0.18s ease;
+}
+
+.nav-logout-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+}
+
+.desktop-nav a.active {
+  background: transparent;
+  color: var(--nav-text-active);
+  font-weight: 700;
+}
+
+/* Override old underline in premium_fx.css so sliding pill is the clean indicator */
+.desktop-nav a.active::after {
+  display: none !important;
+}
+
+/* SVG Icons inside Nav */
+.nav-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mobile-bottom-nav .nav-icon {
+  width: 21px;
+  height: 21px;
+}
+
+.desktop-nav a.active .nav-icon,
+.mobile-bottom-nav a.active .nav-icon {
+  transform: scale(1.08);
+}
+
+/* Focus-visible ring for accessibility */
+.desktop-nav a:focus-visible,
+.mobile-bottom-nav a:focus-visible,
+.nav-logout-btn:focus-visible {
+  outline: 2px solid var(--nav-focus);
+  outline-offset: 2px;
+}
+
+/* Floating Glassmorphism Mobile Bottom Dock */
+.mobile-bottom-nav {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  max-width: 540px;
+  margin: 0 auto;
+  z-index: 1035;
+  background: var(--nav-glass-bg);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--nav-glass-border);
+  border-radius: 22px;
+  padding: 6px;
+  box-shadow: 0 14px 34px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  overflow: visible;
+}
+
+.mobile-bottom-nav a {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 44px;
+  padding: 0.35rem 0.25rem;
+  border-radius: 16px;
+  color: var(--nav-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-decoration: none;
+  gap: 0.18rem;
+  overflow: visible;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.mobile-bottom-nav a.active {
+  background: transparent;
+  color: var(--nav-text-active);
+  font-weight: 700;
+}
+
+/* On narrow phones (< 390px), show icon only on inactive tabs, icon + label on active tab */
+@media (max-width: 389.98px) {
+  .mobile-bottom-nav a:not(.active) .nav-label {
+    display: none;
+  }
+}
+
+/* Tap Ripple & Press Feedback */
+.nav-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  transform: scale(0);
+  opacity: 0.85;
+  pointer-events: none;
+  animation: navRippleAnim 0.45s ease-out forwards;
+}
+
+@keyframes navRippleAnim {
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.desktop-nav a:active,
+.mobile-bottom-nav a:active,
+.nav-logout-btn:active {
+  transform: scale(0.93);
+}
+
+.mobile-bottom-nav a.nav-bouncing .nav-icon,
+.desktop-nav a.nav-bouncing .nav-icon {
+  animation: navIconBounce 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes navIconBounce {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.25) translateY(-2px); }
+  100% { transform: scale(1.08); }
+}
+
+/* Tooltip Pop-Up Bubble (desktop hover + keyboard focus) */
+.nav-tooltip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%) translateY(6px) scale(0.92);
+  background: #0F172A;
+  color: #F8FAFC;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  padding: 0.36rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1100;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.16s ease;
+}
+
+.nav-tooltip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  margin-left: -5px;
+  border-width: 5px;
+  border-style: solid;
+}
+
+/* Topbar tooltip appears BELOW the item */
+.app-topbar .nav-tooltip {
+  top: calc(100% + 8px);
+  transform: translateX(-50%) translateY(-4px) scale(0.92);
+}
+
+.app-topbar .nav-tooltip::after {
+  bottom: 100%;
+  border-color: transparent transparent #0F172A transparent;
+}
+
+/* Align logout/rightmost topbar tooltip to right so it never clips off screen */
+.app-topbar .nav-logout-btn .nav-tooltip {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px) scale(0.92);
+}
+
+.app-topbar .nav-logout-btn .nav-tooltip::after {
+  left: auto;
+  right: 16px;
+}
+
+/* Mobile bottom bar tooltip appears ABOVE the item */
+.mobile-bottom-nav .nav-tooltip {
+  bottom: calc(100% + 10px);
+}
+
+.mobile-bottom-nav .nav-tooltip::after {
+  top: 100%;
+  border-color: #0F172A transparent transparent transparent;
+}
+
+/* Show tooltip on keyboard focus-visible anywhere */
+.desktop-nav a:focus-visible .nav-tooltip,
+.nav-logout-btn:focus-visible .nav-tooltip,
+.mobile-bottom-nav a:focus-visible .nav-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.app-topbar .nav-logout-btn:focus-visible .nav-tooltip {
+  transform: translateY(0) scale(1);
+}
+
+/* Desktop Mouse Hover Effects (strictly gated to hover-capable fine pointers) */
+@media (hover: hover) and (pointer: fine) {
+  .desktop-nav a:hover,
+  .nav-logout-btn:hover {
+    transform: translateY(-2px) scale(1.03);
+    color: #FFFFFF;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24), 0 6px 18px var(--nav-glow);
+  }
+
+  .desktop-nav a:hover .nav-icon,
+  .nav-logout-btn:hover .nav-icon {
+    transform: scale(1.16) rotate(-6deg);
+  }
+
+  .desktop-nav a:hover .nav-tooltip,
+  .nav-logout-btn:hover .nav-tooltip {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+
+  .app-topbar .nav-logout-btn:hover .nav-tooltip {
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Touch devices: never show sticky hover tooltips */
+@media (hover: none), (pointer: coarse) {
+  .nav-tooltip {
+    display: none;
+  }
+}
+
+/* Ensure user chat FAB stays cleanly above the floating mobile dock */
+@media (max-width: 767.98px) {
+  .resq-chat-fab {
+    bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  }
+}

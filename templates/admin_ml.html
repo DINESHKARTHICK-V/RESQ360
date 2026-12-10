@@ -1,0 +1,127 @@
+{% set active_tab = 'ml' %}
+{% extends "admin_base.html" %}
+{% block title %}RESQ360 — ML Insights{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <h1 class="h4 fw-bold mb-1">Machine Learning Model Insights</h1>
+  <p class="small text-muted-resq mb-0">Data source: US Accidents dataset (Moosavi et al.).</p>
+</section>
+
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <div class="small text-muted-resq text-uppercase fw-bold">Selected Production Pipeline</div>
+      <h2 class="h5 fw-bold mb-0" id="bestModelName">Loading...</h2>
+    </div>
+    <span class="status-badge st-badge-assigned" id="tunedParamsBadge">Loading metadata...</span>
+  </div>
+
+  <div class="table-responsive mb-3">
+    <table class="table table-sm table-bordered align-middle small">
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>Accuracy</th>
+          <th>Balanced Acc</th>
+          <th>Weighted F1</th>
+          <th>Macro F1</th>
+          <th>5-Fold CV Macro-F1</th>
+          <th>Train Time (s)</th>
+        </tr>
+      </thead>
+      <tbody id="compTableBody">
+        <tr>
+          <td colspan="7" class="text-muted-resq">Loading model_comparison.csv...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 class="h6 fw-bold mb-2">Per-Class Precision / Recall (Test Set)</h3>
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle small mb-0">
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>Sev 1 (P / R)</th>
+          <th>Sev 2 (P / R)</th>
+          <th>Sev 3 (P / R)</th>
+          <th>Sev 4 (P / R)</th>
+        </tr>
+      </thead>
+      <tbody id="perClassBody"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="resq-card">
+  <h2 class="h5 fw-bold mb-3">Evaluation Charts</h2>
+  <div class="row g-3" id="chartsGrid"></div>
+</section>
+<footer class="text-center text-muted-resq py-2 mt-2" style="font-size:0.72rem; opacity:0.8;">
+  Maps &copy; OpenStreetMap contributors &middot; Weather data by Open-Meteo.com
+</footer>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function fmt(v) {
+    return typeof v === "number" ? v.toFixed(4) : escapeHtml(v);
+  }
+
+  async function loadInsights() {
+    try {
+      const data = await apiFetch("/api/admin/ml-insights");
+      const meta = data.metadata || {};
+      const models = data.models || [];
+
+      document.getElementById("bestModelName").textContent = meta.best_model_name || "Unknown";
+      document.getElementById("tunedParamsBadge").textContent =
+        meta.tuned_params ? JSON.stringify(meta.tuned_params) : "Metadata loaded";
+
+      document.getElementById("compTableBody").innerHTML = models.map((m) => `
+        <tr class="${m.model === meta.best_model_name ? "table-primary fw-semibold" : ""}">
+          <td>${escapeHtml(m.model)}</td>
+          <td>${fmt(m.accuracy)}</td>
+          <td>${fmt(m.balanced_accuracy)}</td>
+          <td>${fmt(m.f1_weighted)}</td>
+          <td>${fmt(m.f1_macro)}</td>
+          <td>${fmt(m.cv_f1_macro_5fold)} &plusmn; ${fmt(m.cv_f1_macro_std)}</td>
+          <td>${typeof m.train_time_sec === "number" ? m.train_time_sec.toFixed(2) : escapeHtml(m.train_time_sec)}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("perClassBody").innerHTML = models.map((m) => `
+        <tr>
+          <td>${escapeHtml(m.model)}</td>
+          <td>${fmt(m.prec_class_1)} / ${fmt(m.rec_class_1)}</td>
+          <td>${fmt(m.prec_class_2)} / ${fmt(m.rec_class_2)}</td>
+          <td>${fmt(m.prec_class_3)} / ${fmt(m.rec_class_3)}</td>
+          <td>${fmt(m.prec_class_4)} / ${fmt(m.rec_class_4)}</td>
+        </tr>
+      `).join("");
+
+      const chartTitles = {
+        "model_comparison.png": "Model Comparison",
+        "confusion_matrix_raw.png": "Confusion Matrix (Raw)",
+        "confusion_matrix_normalized.png": "Confusion Matrix (Normalized)",
+        "feature_importance.png": "Permutation Feature Importance",
+      };
+      document.getElementById("chartsGrid").innerHTML = (data.charts || []).map((name) => `
+        <div class="col-md-6">
+          <div class="resq-surface-alt">
+            <div class="small fw-bold mb-2">${escapeHtml(chartTitles[name] || name)}</div>
+            <img src="/admin/results/${encodeURIComponent(name)}" alt="${escapeHtml(name)}" class="img-fluid rounded border" />
+          </div>
+        </div>
+      `).join("");
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  loadInsights();
+  </script>
+  {% endblock %}

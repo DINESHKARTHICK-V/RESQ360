@@ -1,0 +1,286 @@
+{% set active_tab = 'users' %}
+{% extends "admin_base.html" %}
+{% block title %}RESQ360 — Users Directory{% endblock %}
+
+{% block head_extra %}
+<style>
+  #userDrawer,
+  #userDrawer .offcanvas-header,
+  #userDrawer .offcanvas-body,
+  #userDrawer .resq-surface-alt {
+    background-color: #FFFFFF !important;
+    color: #111827 !important;
+  }
+  #userDrawer .drawer-label {
+    color: #374151 !important;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  #userDrawer .drawer-val {
+    color: #111827 !important;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  #userDrawer .drawer-heading {
+    color: #111827 !important;
+    font-weight: 700;
+    font-size: 1rem;
+  }
+  #userDrawer .resq-surface-alt {
+    background-color: #F8FAFC !important;
+    border: 1px solid #CBD5E1 !important;
+  }
+  @media (prefers-color-scheme: dark) {
+    #userDrawer,
+    #userDrawer .offcanvas-header,
+    #userDrawer .offcanvas-body {
+      background-color: #0F172A !important;
+      color: #F8FAFC !important;
+    }
+    #userDrawer .resq-surface-alt {
+      background-color: #1E293B !important;
+      border-color: #334155 !important;
+      color: #F8FAFC !important;
+    }
+    #userDrawer .drawer-label {
+      color: #CBD5E1 !important;
+    }
+    #userDrawer .drawer-val,
+    #userDrawer .drawer-heading,
+    #userDrawer .offcanvas-title {
+      color: #FFFFFF !important;
+    }
+    #userDrawer .btn-close {
+      filter: invert(1) grayscale(100%) brightness(200%);
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="resq-card mb-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h1 class="h4 fw-bold mb-0">Registered Users</h1>
+      <div class="small text-muted-resq">Read-only citizen directory and SOS activity (IST)</div>
+    </div>
+    <button type="button" class="btn btn-outline-primary btn-sm" id="refreshUsersBtn">Refresh</button>
+  </div>
+</section>
+
+<section class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="resq-card text-center py-3">
+      <div class="fs-2 fw-bold text-primary" id="kpiTotalUsers">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Total Users</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card text-center py-3">
+      <div class="fs-2 fw-bold text-success" id="kpiNewToday">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">New Today (IST)</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card text-center py-3">
+      <div class="fs-2 fw-bold text-danger" id="kpiActiveUsers">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Active Request Now</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="resq-card text-center py-3">
+      <div class="fs-2 fw-bold" id="kpiEverSos">0</div>
+      <div class="small text-muted-resq fw-semibold text-uppercase">Ever Sent SOS</div>
+    </div>
+  </div>
+</section>
+
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h2 class="h6 fw-bold mb-0">Users List</h2>
+    <div class="d-flex gap-2 flex-wrap">
+      <input id="userSearchInput" type="search" class="form-control form-control-sm" style="width: 240px;"
+             placeholder="Search name, email, phone..." aria-label="Search users" />
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="clearUserSearchBtn">Clear</button>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover align-middle small mb-2">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Username / Email</th>
+          <th>Phone</th>
+          <th>Age / Blood</th>
+          <th>Registered (IST)</th>
+          <th>Requests</th>
+          <th>Last Request (IST)</th>
+          <th>Status</th>
+          <th>Profile</th>
+        </tr>
+      </thead>
+      <tbody id="usersTableBody">
+        <tr><td colspan="9" class="text-muted-resq">Loading users...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+    <div class="small text-muted-resq" id="usersPageInfo">Page 1 of 1</div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="prevUsersBtn" disabled>Previous</button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="nextUsersBtn" disabled>Next</button>
+    </div>
+  </div>
+</section>
+
+<div class="offcanvas offcanvas-end" tabindex="-1" id="userDrawer" aria-labelledby="userDrawerTitle" style="width: min(460px, 100vw);">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-bold" id="userDrawerTitle">User Profile</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body" id="userDrawerBody">
+    <p class="drawer-label">Select a user to view profile and SOS history.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let currentPage = 1;
+  const pageSize = 15;
+  let totalPages = 1;
+  let searchTimer = null;
+  const userDrawerEl = document.getElementById("userDrawer");
+  const userDrawer = new bootstrap.Offcanvas(userDrawerEl);
+
+  async function loadSummary() {
+    try {
+      const s = await apiFetch("/api/admin/users/summary");
+      animateCount(document.getElementById("kpiTotalUsers"), s.total_users || 0);
+      animateCount(document.getElementById("kpiNewToday"), s.new_users_today || 0);
+      animateCount(document.getElementById("kpiActiveUsers"), s.active_requests_now || 0);
+      animateCount(document.getElementById("kpiEverSos"), s.users_ever_sent_sos || 0);
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  async function loadUsers(page = 1) {
+    currentPage = page;
+    const q = document.getElementById("userSearchInput").value.trim();
+    const params = new URLSearchParams({
+      search: q,
+      page: String(currentPage),
+      page_size: String(pageSize),
+    });
+    try {
+      const data = await apiFetch(`/api/admin/users?${params.toString()}`);
+      const users = data.users || [];
+      const pag = data.pagination || { page: 1, total_pages: 1, total: users.length };
+      totalPages = pag.total_pages || 1;
+
+      const tbody = document.getElementById("usersTableBody");
+      if (!users.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="text-muted-resq">No users found.</td></tr>`;
+      } else {
+        tbody.innerHTML = users.map((u) => `
+          <tr>
+            <td class="fw-semibold">${escapeHtml(u.name)}</td>
+            <td>${escapeHtml(u.email)}<br/><span class="text-muted-resq">${escapeHtml(u.username)}</span></td>
+            <td>${escapeHtml(u.phone || "-")}</td>
+            <td>${u.age !== null && u.age !== undefined ? escapeHtml(u.age) : "-"} / <strong>${escapeHtml(u.blood_group || "-")}</strong></td>
+            <td>${escapeHtml(formatDateTime(u.registered_at))}</td>
+            <td><span class="fw-bold">${u.total_requests}</span></td>
+            <td>
+              ${u.last_request_at ? `${escapeHtml(formatDateTime(u.last_request_at))}<br/>${statusBadgeHtml(u.last_request_status)}` : `<span class="text-muted-resq">Never</span>`}
+            </td>
+            <td>${u.has_active_request
+              ? `<span class="status-badge st-badge-reported">Active SOS</span>`
+              : `<span class="status-badge st-badge-closed">Idle</span>`}</td>
+            <td><button type="button" class="btn btn-outline-primary btn-sm" onclick="openUserDrawer(${u.id})">View</button></td>
+          </tr>
+        `).join("");
+      }
+
+      document.getElementById("usersPageInfo").textContent =
+        `Page ${pag.page} of ${totalPages} (${pag.total} user${pag.total === 1 ? "" : "s"})`;
+      document.getElementById("prevUsersBtn").disabled = pag.page <= 1;
+      document.getElementById("nextUsersBtn").disabled = pag.page >= totalPages;
+    } catch (err) {
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  async function openUserDrawer(userId) {
+    document.getElementById("userDrawerTitle").textContent = "Loading profile...";
+    document.getElementById("userDrawerBody").innerHTML = `<div class="drawer-label">Loading...</div>`;
+    userDrawer.show();
+    try {
+      const data = await apiFetch(`/api/admin/users/${userId}`);
+      const u = data.user;
+      const hist = data.history || [];
+      document.getElementById("userDrawerTitle").textContent = u.name;
+      document.getElementById("userDrawerBody").innerHTML = `
+        <div class="resq-surface-alt mb-3">
+          <div class="drawer-heading mb-2">Citizen Profile (Read-Only)</div>
+          <div><span class="drawer-label">Name:</span> <span class="drawer-val">${escapeHtml(u.name)}</span></div>
+          <div><span class="drawer-label">Email:</span> <span class="drawer-val">${escapeHtml(u.email)}</span></div>
+          <div><span class="drawer-label">Phone:</span> <span class="drawer-val">${escapeHtml(u.phone || "-")}</span></div>
+          <div><span class="drawer-label">Age:</span> <span class="drawer-val">${u.age !== null && u.age !== undefined ? escapeHtml(u.age) : "-"}</span></div>
+          <div><span class="drawer-label">Blood Group:</span> <span class="drawer-val">${escapeHtml(u.blood_group || "-")}</span></div>
+          <div><span class="drawer-label">Address:</span> <span class="drawer-val">${escapeHtml(u.address || "-")}</span></div>
+          <div><span class="drawer-label">Allergies:</span> <span class="drawer-val">${escapeHtml(u.allergies || "None")}</span></div>
+          <div><span class="drawer-label">Conditions:</span> <span class="drawer-val">${escapeHtml(u.conditions || "None")}</span></div>
+          <div><span class="drawer-label">Emergency Contact:</span> <span class="drawer-val">${escapeHtml(u.emergency_contact_name || "-")}</span> (${escapeHtml(u.emergency_contact_phone || "-")})</div>
+          <div><span class="drawer-label">Registered:</span> <span class="drawer-val">${escapeHtml(formatDateTime(u.registered_at))}</span></div>
+        </div>
+
+        <div class="drawer-heading mb-2">SOS Request History (${hist.length})</div>
+        <div class="d-flex flex-column gap-2">
+          ${hist.length ? hist.map((h) => `
+            <div class="resq-surface-alt py-2">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="drawer-val">#${h.id} &bull; ${escapeHtml(h.status)}</span>
+                ${priorityBadgeHtml(h.predicted_severity, h.dispatch_priority)}
+              </div>
+              <div class="drawer-label">Requested: <span class="drawer-val">${escapeHtml(formatDateTime(h.created_at))}</span></div>
+              <div class="drawer-label">Area: <span class="drawer-val">${escapeHtml(h.area_label || "-")}</span></div>
+              ${h.assigned_driver_name ? `<div class="drawer-label">Driver: <span class="drawer-val">${escapeHtml(h.assigned_driver_name)} (${escapeHtml(h.assigned_driver_vehicle || "-")})</span></div>` : ""}
+              ${h.user_note ? `<div class="drawer-label">Note: <span class="drawer-val">${escapeHtml(h.user_note)}</span></div>` : ""}
+            </div>
+          `).join("") : `<div class="drawer-label">No SOS requests submitted by this user.</div>`}
+        </div>
+      `;
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  document.getElementById("userSearchInput").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadUsers(1), 250);
+  });
+  document.getElementById("clearUserSearchBtn").addEventListener("click", () => {
+    document.getElementById("userSearchInput").value = "";
+    loadUsers(1);
+  });
+  document.getElementById("prevUsersBtn").addEventListener("click", () => {
+    if (currentPage > 1) loadUsers(currentPage - 1);
+  });
+  document.getElementById("nextUsersBtn").addEventListener("click", () => {
+    if (currentPage < totalPages) loadUsers(currentPage + 1);
+  });
+  document.getElementById("refreshUsersBtn").addEventListener("click", () => {
+    loadSummary();
+    loadUsers(currentPage);
+  });
+
+  loadSummary();
+  loadUsers(1);
+</script>
+{% endblock %}

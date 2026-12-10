@@ -1,0 +1,26 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+*.env
+
+# Big data and models
+*.csv
+data/
+*.pkl
+*.joblib
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+instance/

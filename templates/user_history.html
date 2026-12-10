@@ -1,0 +1,66 @@
+{% set active_tab = 'history' %}
+{% extends "user_base.html" %}
+{% block title %}RESQ360 — SOS History{% endblock %}
+
+{% block content %}
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-1">SOS Incident History</h1>
+      <p class="text-muted-resq small mb-0">Your past emergency requests, rescue statuses, and response times.</p>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadHistory()">Refresh</button>
+  </div>
+
+  <div id="histSkeleton">
+    <div class="skeleton skeleton-line" style="width: 80%;"></div>
+    <div class="skeleton skeleton-line" style="width: 65%;"></div>
+  </div>
+
+  <div id="histList" class="d-flex flex-column gap-2"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function loadHistory() {
+    document.getElementById("histSkeleton").classList.remove("hidden");
+    const list = document.getElementById("histList");
+    list.innerHTML = "";
+
+    try {
+      const data = await apiFetch("/api/incidents/my/history");
+      document.getElementById("histSkeleton").classList.add("hidden");
+      const items = data.incidents || [];
+      if (!items.length) {
+        list.innerHTML = `<div class="resq-surface-alt small text-muted-resq">No SOS incidents recorded for your account yet.</div>`;
+        return;
+      }
+
+      list.innerHTML = items.map((inc) => `
+        <div class="resq-surface-alt">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+            <strong>Incident #${inc.id}${inc.emergency_type ? ` &bull; ${escapeHtml(inc.emergency_type)}` : ""}</strong>
+            <div class="d-flex gap-1 flex-wrap">
+              ${priorityBadgeHtml(inc.predicted_severity, inc.dispatch_priority)}
+              ${statusBadgeHtml(inc.status)}
+            </div>
+          </div>
+          <div class="small text-muted-resq">
+            <strong>Date:</strong> ${escapeHtml(formatDateTime(inc.created_at))} &bull;
+            <strong>Assign Response Time:</strong> ${inc.response_time_sec !== null ? escapeHtml(formatDurationSec(inc.response_time_sec)) : "Not assigned"}
+          </div>
+          ${inc.assigned_driver ? `<div class="small mt-1"><strong>Driver:</strong> ${escapeHtml(inc.assigned_driver.name)} (${escapeHtml(inc.assigned_driver.vehicle_number)})</div>` : ""}
+          ${inc.user_note ? `<div class="small text-muted-resq mt-1"><strong>Note:</strong> ${escapeHtml(inc.user_note)}</div>` : ""}
+        </div>
+      `).join("");
+    } catch (err) {
+      document.getElementById("histSkeleton").classList.add("hidden");
+      if (err.status === 401) window.location.href = "/login";
+      else showToast(err.message, "error");
+    }
+  }
+
+  loadHistory();
+</script>
+{% endblock %}
