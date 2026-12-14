@@ -217,18 +217,21 @@
 
   async function acquireWakeLock() {
     const wakeEl = document.getElementById("wakeLine");
+    if (!isOnline) return;
     if (!("wakeLock" in navigator)) {
-      wakeEl.textContent = "Screen Wake Lock not supported in this browser — keep screen awake manually while Online.";
+      wakeEl.textContent = "Screen Wake Lock: Browser unsupported — keep screen awake manually.";
       return;
     }
     try {
       wakeLock = await navigator.wakeLock.request("screen");
-      wakeEl.textContent = "Screen Wake Lock: Active (screen kept awake while Online).";
+      wakeEl.textContent = "Screen Wake Lock: Enabled (screen kept awake while Online).";
       wakeLock.addEventListener("release", () => {
-        wakeEl.textContent = "Screen Wake Lock released. Keep screen open while Online.";
+        if (isOnline) {
+          wakeEl.textContent = "Screen Wake Lock: Released — keep screen open while Online.";
+        }
       });
     } catch {
-      wakeEl.textContent = "Screen Wake Lock unavailable — keep screen open and unlocked while Online.";
+      wakeEl.textContent = "Screen Wake Lock: Manual mode — keep screen open and unlocked while Online.";
     }
   }
 
@@ -238,8 +241,14 @@
       wakeLock = null;
     }
     document.getElementById("wakeLine").textContent =
-      "Screen Wake Lock: Inactive. Keep this screen open and unlocked while Online.";
+      "Screen Wake Lock: Standby while Offline.";
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && isOnline) {
+      acquireWakeLock();
+    }
+  });
 
   function startGpsWatch() {
     const geoAlert = document.getElementById("geoAlert");
@@ -277,22 +286,32 @@
     document.getElementById("gpsLine").textContent = "GPS: Paused (Offline)";
   }
 
-  async function sendLocationPing() {
+  async function sendLocationPing(fetchOpts = {}) {
     if (!isOnline || !lastCoords) return;
     try {
       await apiFetch("/api/driver/location", {
         method: "POST",
         body: JSON.stringify(lastCoords),
+        retry: false,
+        ...fetchOpts,
       });
       hideNetError();
     } catch (err) {
       showNetError(err.message);
+      throw err;
     }
   }
 
   function showNetError(msg) {
-    document.getElementById("netErrorText").textContent = msg || "Network unreachable";
-    document.getElementById("netErrorBanner").classList.remove("hidden");
+    const banner = document.getElementById("netErrorBanner");
+    const textEl = document.getElementById("netErrorText");
+    if (!banner || !textEl) return;
+    const syncNote = typeof resqLastSyncAt !== "undefined" && resqLastSyncAt
+      ? ` Last synced: ${formatClockIST(resqLastSyncAt)}.`
+      : "";
+    textEl.textContent =
+      `Connection lost. Reconnecting...${syncNote} You appear offline to dispatch until the connection returns.`;
+    banner.classList.remove("hidden");
   }
 
   function hideNetError() {
@@ -603,9 +622,9 @@
     }
   }
 
-  async function pollDriverState() {
+  async function pollDriverState(fetchOpts = {}) {
     try {
-      const data = await apiFetch("/api/driver/offers");
+      const data = await apiFetch("/api/driver/offers", { retry: false, ...fetchOpts });
       hideNetError();
       const stats = data.stats || {};
       animateCount(document.getElementById("todayTripsVal"), stats.today_completed ?? 0);
@@ -628,8 +647,10 @@
         openOfferOverlay(offers[0]);
       }
     } catch (err) {
-      if (err.status === 401) window.location.href = "/login";
-      else showNetError(err.message);
+      if (err.status !== 401) {
+        showNetError(err.message);
+      }
+      throw err;
     }
   }
 
@@ -645,14 +666,29 @@
       }
       if (isOnline) {
         startGpsWatch();
+        acquireWakeLock();
       }
       renderShiftUi();
-      await pollDriverState();
-      setInterval(pollDriverState, 2000);
-      setInterval(sendLocationPing, 5000);
+
+      createPollingLoop({
+        name: "driverStatePoll",
+        intervalMs: 2000,
+        task: () => pollDriverState({ retry: false }),
+        onReconnect: () => {
+          if (isOnline) {
+            sendLocationPing({ retry: false }).catch(() => {});
+            acquireWakeLock();
+          }
+        },
+      });
+
+      createPollingLoop({
+        name: "driverLocationPoll",
+        intervalMs: 5000,
+        task: () => sendLocationPing({ retry: false }),
+      });
     } catch (err) {
-      if (err.status === 401) window.location.href = "/login";
-      else showNetError(err.message);
+      if (err.status !== 401) showNetError(err.message);
     }
   }
 

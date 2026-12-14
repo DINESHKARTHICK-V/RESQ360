@@ -1,12 +1,23 @@
 /* Shared helpers for RESQ360 frontend */
 
 async function apiFetch(url, options = {}) {
+  const { timeoutMs = 8000, ...rest } = options;
+  const controller = timeoutMs ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   const opts = {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
+    headers: { "Content-Type": "application/json", ...(rest.headers || {}) },
+    ...(controller ? { signal: controller.signal } : {}),
+    ...rest,
   };
-  const resp = await fetch(url, opts);
+  let resp;
+  try {
+    resp = await fetch(url, opts);
+  } catch {
+    throw new Error("Unable to reach server. Please check your connection and try again.");
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
   let data = {};
   try {
     data = await resp.json();

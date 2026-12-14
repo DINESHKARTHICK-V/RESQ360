@@ -44,6 +44,12 @@
   <script src="/static/js/bg_loader.js"></script>
   <script src="/static/js/premium_fx.js"></script>
   <script>
+    if (new URLSearchParams(window.location.search).get("reason") === "session_expired") {
+      const errBox = document.getElementById("errorBox");
+      errBox.textContent = "Your session expired. Please sign in again.";
+      errBox.classList.remove("hidden");
+    }
+
     document.getElementById("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const errBox = document.getElementById("errorBox");

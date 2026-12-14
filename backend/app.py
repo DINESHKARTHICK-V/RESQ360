@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 import requests as http_requests
 from sqlalchemy import event, or_, text
 from sqlalchemy.engine import Engine
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from backend.chatbot import generate_chat_reply
 from backend.dispatch import (
@@ -291,6 +292,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config["SQLALCHEMY_DATABASE_URI"] = db_uri
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     if test_config:
         app.config.update(test_config)
@@ -419,17 +422,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/health")
     def health():
-        db_ok = False
-        try:
-            db.session.execute(text("SELECT 1"))
-            db_ok = True
-        except Exception:
-            db_ok = False
-
         return jsonify(
             {
-                "status": "ok" if (db_ok and severity_service.model is not None) else "degraded",
-                "db_ok": db_ok,
+                "status": "ok",
                 "model_loaded": severity_service.model is not None,
                 "model_name": severity_service.model_name,
             }

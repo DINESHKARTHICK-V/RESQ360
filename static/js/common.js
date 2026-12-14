@@ -1,53 +1,249 @@
 /* RESQ360 Shared JS Utilities — Relative API calls only, reusable UI helpers */
 
+const RESQ_BACKOFF_STEPS_MS = [2000, 4000, 8000, 10000];
+let resqLastSyncAt = null;
+let resqRedirecting401 = false;
+const resqActiveLoops = new Map();
+
+function _ensureGlobalNetBanner() {
+  let banner = document.getElementById("resqGlobalNetBanner");
+  if (banner) return banner;
+  banner = document.createElement("div");
+  banner.id = "resqGlobalNetBanner";
+  banner.className = "alert alert-warning small fw-semibold mb-0 py-2 px-3 rounded-0 text-center hidden";
+  banner.setAttribute("role", "status");
+  banner.style.position = "sticky";
+  banner.style.top = "0";
+  banner.style.zIndex = "1025";
+  const topbar = document.querySelector(".app-topbar");
+  if (topbar && topbar.parentNode) {
+    topbar.parentNode.insertBefore(banner, topbar.nextSibling);
+  } else {
+    document.body.prepend(banner);
+  }
+  return banner;
+}
+
 function setConnectionState(isLive) {
   const pill = document.getElementById("connPill");
   const label = document.getElementById("connLabel");
-  if (!pill || !label) return;
   if (isLive) {
-    pill.classList.remove("reconnecting");
-    label.textContent = "Live";
-  } else {
-    pill.classList.add("reconnecting");
-    label.textContent = "Reconnecting";
+    resqLastSyncAt = new Date();
+  }
+  if (pill && label) {
+    if (isLive) {
+      pill.classList.remove("reconnecting");
+      label.textContent = "Live";
+    } else {
+      pill.classList.add("reconnecting");
+      label.textContent = "Reconnecting";
+    }
+  }
+  const banner = document.getElementById("resqGlobalNetBanner") || (!isLive ? _ensureGlobalNetBanner() : null);
+  if (banner) {
+    if (isLive) {
+      banner.classList.add("hidden");
+    } else {
+      const syncText = resqLastSyncAt ? ` Last synced: ${formatClockIST(resqLastSyncAt)}.` : "";
+      const isDriver = document.body && document.body.dataset && document.body.dataset.bgTheme === "driver";
+      const driverNote = isDriver ? " You appear offline to dispatch until the connection returns." : "";
+      banner.textContent = `Connection lost. Reconnecting...${syncText}${driverNote}`;
+      banner.classList.remove("hidden");
+    }
   }
 }
 
+function isTransientNetworkError(err) {
+  if (!err) return false;
+  if (err.isNetworkError || err.name === "AbortError" || err.name === "TypeError") return true;
+  return [502, 503, 504].includes(err.status);
+}
+
+function _sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function apiFetch(url, options = {}) {
-  const { timeoutMs, ...rest } = options;
-  const controller = timeoutMs ? new AbortController() : null;
-  const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  const opts = {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(rest.headers || {}) },
-    ...(controller ? { signal: controller.signal } : {}),
-    ...rest,
-  };
-  let resp;
-  try {
-    resp = await fetch(url, opts);
+  const {
+    timeoutMs = 8000,
+    retry,
+    maxRetries = 2,
+    ...rest
+  } = options;
+  const method = String(rest.method || "GET").toUpperCase();
+  const allowRetry = retry !== undefined ? Boolean(retry) : method === "GET";
+  const attempts = allowRetry ? Math.max(0, maxRetries) + 1 : 1;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const controller = timeoutMs ? new AbortController() : null;
+    const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    const opts = {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(rest.headers || {}) },
+      ...(controller ? { signal: controller.signal } : {}),
+      ...rest,
+    };
+
+    let resp;
+    try {
+      resp = await fetch(url, opts);
+    } catch {
+      if (timerId) clearTimeout(timerId);
+      setConnectionState(false);
+      if (attempt < attempts - 1) {
+        const delay = RESQ_BACKOFF_STEPS_MS[Math.min(attempt, RESQ_BACKOFF_STEPS_MS.length - 1)];
+        await _sleepMs(delay);
+        continue;
+      }
+      const netErr = new Error("Connection lost. Reconnecting...");
+      netErr.isNetworkError = true;
+      throw netErr;
+    } finally {
+      if (timerId) clearTimeout(timerId);
+    }
+
+    if (resp.status === 401) {
+      if (!resqRedirecting401) {
+        resqRedirecting401 = true;
+        window.location.href = "/login?reason=session_expired";
+      }
+      const authErr = new Error("Your session expired. Please sign in again.");
+      authErr.status = 401;
+      throw authErr;
+    }
+
+    if ([502, 503, 504].includes(resp.status)) {
+      setConnectionState(false);
+      if (attempt < attempts - 1) {
+        const delay = RESQ_BACKOFF_STEPS_MS[Math.min(attempt, RESQ_BACKOFF_STEPS_MS.length - 1)];
+        await _sleepMs(delay);
+        continue;
+      }
+      const gwErr = new Error("Connection lost. Reconnecting...");
+      gwErr.status = resp.status;
+      gwErr.isNetworkError = true;
+      throw gwErr;
+    }
+
     setConnectionState(true);
-  } catch (networkErr) {
+
+    let data = {};
+    try {
+      data = await resp.json();
+    } catch {
+      data = {};
+    }
+
+    if (!resp.ok) {
+      const err = new Error(data.message || data.error || `Request failed (${resp.status})`);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+}
+
+function createPollingLoop({ name, intervalMs, task, onReconnect }) {
+  if (resqActiveLoops.has(name)) {
+    resqActiveLoops.get(name).stop();
+  }
+
+  let stopped = false;
+  let inFlight = false;
+  let timerId = null;
+  let failCount = 0;
+  let wasDisconnected = false;
+
+  async function runCycle() {
+    if (stopped || inFlight || resqRedirecting401) return;
+    if (timerId) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      wasDisconnected = true;
+      setConnectionState(false);
+      const delay = RESQ_BACKOFF_STEPS_MS[Math.min(failCount, RESQ_BACKOFF_STEPS_MS.length - 1)];
+      failCount += 1;
+      timerId = setTimeout(runCycle, delay);
+      return;
+    }
+
+    inFlight = true;
+    let nextDelay = intervalMs;
+    try {
+      await task();
+      const recovered = wasDisconnected;
+      failCount = 0;
+      wasDisconnected = false;
+      if (recovered && typeof onReconnect === "function") {
+        Promise.resolve(onReconnect()).catch(() => {});
+      }
+    } catch (err) {
+      if (err && err.status === 401) {
+        stopped = true;
+        inFlight = false;
+        return;
+      }
+      if (isTransientNetworkError(err)) {
+        wasDisconnected = true;
+        setConnectionState(false);
+        nextDelay = RESQ_BACKOFF_STEPS_MS[Math.min(failCount, RESQ_BACKOFF_STEPS_MS.length - 1)];
+        failCount += 1;
+      }
+    } finally {
+      inFlight = false;
+      if (!stopped && !resqRedirecting401) {
+        timerId = setTimeout(runCycle, nextDelay);
+      }
+    }
+  }
+
+  function triggerNow() {
+    if (stopped || resqRedirecting401) return;
+    failCount = 0;
+    if (timerId) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    runCycle();
+  }
+
+  function onOnline() {
+    triggerNow();
+  }
+
+  function onOffline() {
+    wasDisconnected = true;
     setConnectionState(false);
-    throw networkErr;
-  } finally {
-    if (timerId) clearTimeout(timerId);
   }
 
-  let data = {};
-  try {
-    data = await resp.json();
-  } catch {
-    data = {};
+  function onVisibility() {
+    if (document.visibilityState === "visible") {
+      triggerNow();
+    }
   }
 
-  if (!resp.ok) {
-    const err = new Error(data.message || data.error || `Request failed (${resp.status})`);
-    err.status = resp.status;
-    err.data = data;
-    throw err;
-  }
-  return data;
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
+  document.addEventListener("visibilitychange", onVisibility);
+
+  const handle = {
+    triggerNow,
+    stop() {
+      stopped = true;
+      if (timerId) clearTimeout(timerId);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      resqActiveLoops.delete(name);
+    },
+  };
+
+  resqActiveLoops.set(name, handle);
+  runCycle();
+  return handle;
 }
 
 function escapeHtml(value) {

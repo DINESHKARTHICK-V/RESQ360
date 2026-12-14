@@ -414,19 +414,11 @@
     } else {
       driverCard.classList.add("hidden");
     }
-
-    if (!pollTimer) {
-      pollTimer = setInterval(pollMyIncident, 3000);
-    }
   }
 
   async function pollMyIncident() {
-    try {
-      const data = await apiFetch("/api/incidents/my");
-      renderIncident(data.incident);
-    } catch (err) {
-      if (err.status === 401) window.location.href = "/login";
-    }
+    const data = await apiFetch("/api/incidents/my", { retry: false });
+    renderIncident(data.incident);
   }
 
   function triggerSosWithGps() {
@@ -553,6 +545,12 @@
     });
   });
 
-  init();
+  init().then(() => {
+    createPollingLoop({
+      name: "userIncidentPoll",
+      intervalMs: 3000,
+      task: pollMyIncident,
+    });
+  });
 </script>
 {% endblock %}

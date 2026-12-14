@@ -593,9 +593,8 @@
   }
 
   async function refreshDashboard() {
-    try {
-      const data = await apiFetch("/api/incidents");
-      latestIncidents = data.incidents || [];
+    const data = await apiFetch("/api/incidents", { retry: false });
+    latestIncidents = data.incidents || [];
       latestDrivers = data.drivers || [];
 
       const activeCount = latestIncidents.filter((i) => !["Closed", "Cancelled"].includes(i.status)).length;
@@ -618,9 +617,6 @@
         renderDrawerContent();
       }
       document.getElementById("lastSyncText").textContent = `Updated ${formatClockIST()} (auto-refresh 3s)`;
-    } catch (err) {
-      if (err.status === 401) window.location.href = "/login";
-    }
   }
 
   ["searchInput", "statusFilter", "priorityFilter"].forEach((id) => {
@@ -629,7 +625,10 @@
   });
 
   initMap();
-  refreshDashboard();
-  setInterval(refreshDashboard, 3000);
+  createPollingLoop({
+    name: "adminDashboardPoll",
+    intervalMs: 3000,
+    task: refreshDashboard,
+  });
 </script>
 {% endblock %}
