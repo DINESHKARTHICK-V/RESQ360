@@ -28,3 +28,14 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 instance/
+# SQLite WAL/journal files, backups, tools
+*.db-wal
+*.db-shm
+*.db-journal
+*.bak
+backup*/
+*.log
+cloudflared.exe
+
+# Keep result tables even though other CSVs are ignored
+!results/**/*.csv
