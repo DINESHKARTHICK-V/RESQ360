@@ -1,0 +1,155 @@
+{% set agency_role = 'hospital' %}
+{% set agency_nav_label = 'Hospital Desk' %}
+{% extends "agency_base.html" %}
+{% block title %}RESQ360 — Hospital Receiving Desk{% endblock %}
+
+{% block content %}
+<section class="resq-card mb-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0" id="hospName">Hospital Receiving Desk</h1>
+      <div class="small text-muted-resq" id="hospAddr">Loading capacity...</div>
+    </div>
+    <span class="status-badge st-badge-closed" id="hospAcceptChip">Accepting Patients</span>
+  </div>
+
+  <form id="hospCapacityForm" class="row g-3 align-items-end">
+    <div class="col-6 col-md-3">
+      <label class="form-label small fw-semibold" for="availBedsInput">Available Beds</label>
+      <input id="availBedsInput" type="number" min="0" class="form-control" required />
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label small fw-semibold" for="acceptSwitch">Accepting Patients</label>
+      <select id="acceptSwitch" class="form-select">
+        <option value="true">Yes (Accepting)</option>
+        <option value="false">No (Full / Paused)</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label small fw-semibold">Specialties</label>
+      <div class="d-flex flex-wrap gap-2 small">
+        {% for sp in ['general', 'cardiac', 'trauma', 'burns', 'pediatric', 'maternity'] %}
+        <label class="form-check-label d-inline-flex align-items-center gap-1">
+          <input class="form-check-input hosp-spec-cb" type="checkbox" value="{{ sp }}" /> {{ sp | title }}
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="col-12 col-md-2">
+      <button type="submit" class="btn btn-primary w-100">Save Status</button>
+    </div>
+  </form>
+</section>
+
+<section class="resq-card">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h5 fw-bold mb-0">Incoming Patient Queue</h2>
+    <span class="small text-muted-resq" id="lastSyncText">Auto-refreshing...</span>
+  </div>
+  <div id="incomingList" class="d-flex flex-column gap-3">
+    <div class="text-muted-resq small">No incoming patients assigned right now.</div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let profileLoaded = false;
+
+  async function refreshHospital() {
+    const data = await apiFetch("/api/hospital/dashboard", { retry: false });
+    const h = data.hospital;
+    document.getElementById("hospName").textContent = h.name;
+    document.getElementById("hospAddr").textContent = `${h.address} • Total Beds: ${h.total_beds}`;
+    const chip = document.getElementById("hospAcceptChip");
+    if (h.accepting_patients && h.available_beds > 0) {
+      chip.className = "status-badge st-badge-closed";
+      chip.textContent = `Accepting (${h.available_beds} beds)`;
+    } else {
+      chip.className = "status-badge st-badge-cancelled";
+      chip.textContent = h.accepting_patients ? "0 Beds Available" : "Not Accepting";
+    }
+
+    if (!profileLoaded) {
+      document.getElementById("availBedsInput").value = h.available_beds;
+      document.getElementById("acceptSwitch").value = h.accepting_patients ? "true" : "false";
+      const specs = new Set(h.specialties || []);
+      document.querySelectorAll(".hosp-spec-cb").forEach((cb) => {
+        cb.checked = specs.has(cb.value);
+      });
+      profileLoaded = true;
+    }
+
+    const listEl = document.getElementById("incomingList");
+    const items = data.incoming || [];
+    if (!items.length) {
+      listEl.innerHTML = `<div class="text-muted-resq small">No incoming patients assigned right now.</div>`;
+    } else {
+      listEl.innerHTML = items.map((p) => `
+        <div class="resq-surface-alt">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div class="fw-bold">Incoming Patient &bull; Incident #${p.id}</div>
+            <div class="d-flex gap-2 align-items-center">
+              <span class="status-badge st-badge-assigned">${escapeHtml(p.hospital_status)}</span>
+              <span class="badge bg-primary">ETA ~${p.eta_min || "?"} min</span>
+            </div>
+          </div>
+          <div class="row g-2 small mb-3">
+            <div class="col-md-4"><strong>Emergency Type:</strong> ${escapeHtml(p.emergency_type)}</div>
+            <div class="col-md-4"><strong>Age / Blood Group:</strong> ${escapeHtml(p.patient_age ?? "-")} / <span class="text-danger fw-bold">${escapeHtml(p.blood_group || "-")}</span></div>
+            <div class="col-md-4"><strong>Ambulance:</strong> ${escapeHtml(p.driver_name || "-")} (${escapeHtml(p.driver_vehicle || "-")})</div>
+            <div class="col-12"><strong>Medical Notes:</strong> ${escapeHtml(p.medical_notes || "None")}</div>
+            <div class="col-12"><strong>Allergies / Conditions:</strong> ${escapeHtml(p.allergies || "None")} / ${escapeHtml(p.conditions || "None")}</div>
+            <div class="col-12 text-muted-resq">Assigned: ${escapeHtml(formatDateTime(p.assigned_at || p.created_at))}</div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="setPatientStatus(${p.id}, 'Acknowledged')">Acknowledge</button>
+            <button type="button" class="btn btn-success btn-sm" onclick="setPatientStatus(${p.id}, 'Ready')">Ready</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="setPatientStatus(${p.id}, 'Diverted')">Cannot accept</button>
+          </div>
+        </div>
+      `).join("");
+    }
+    document.getElementById("lastSyncText").textContent = `Updated ${formatClockIST()}`;
+  }
+
+  async function setPatientStatus(incidentId, status) {
+    try {
+      const res = await apiFetch(`/api/hospital/incidents/${incidentId}/status`, {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      });
+      showToast(res.message || `Updated: ${status}`, status === "Diverted" ? "info" : "success");
+      await refreshHospital();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  document.getElementById("hospCapacityForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const specs = Array.from(document.querySelectorAll(".hosp-spec-cb:checked")).map((c) => c.value);
+    try {
+      await apiFetch("/api/hospital/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          available_beds: Number(document.getElementById("availBedsInput").value),
+          accepting_patients: document.getElementById("acceptSwitch").value === "true",
+          specialties: specs.length ? specs : ["general"],
+        }),
+      });
+      profileLoaded = false;
+      showToast("Hospital capacity updated", "success");
+      await refreshHospital();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  createPollingLoop({
+    name: "hospitalDashboardPoll",
+    intervalMs: 3000,
+    task: refreshHospital,
+  });
+</script>
+{% endblock %}

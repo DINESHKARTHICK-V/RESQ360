@@ -61,6 +61,9 @@ function estimateEtaMinutes(distanceKm, avgSpeedKmh = 35) {
 function roleHomePath(role) {
   if (role === "admin") return "/admin";
   if (role === "driver") return "/driver";
+  if (role === "hospital") return "/hospital";
+  if (role === "police") return "/police";
+  if (role === "fire") return "/fire";
   return "/user";
 }
 

@@ -28,6 +28,24 @@ body[data-bg-theme="admin"] {
   --nav-glow: rgba(14, 116, 144, 0.42);
 }
 
+body[data-bg-theme="hospital"] {
+  --nav-glass-bg: rgba(12, 24, 36, 0.93);
+  --nav-active-grad: linear-gradient(135deg, #0F766E, #0369A1);
+  --nav-glow: rgba(15, 118, 110, 0.42);
+}
+
+body[data-bg-theme="police"] {
+  --nav-glass-bg: rgba(11, 18, 36, 0.93);
+  --nav-active-grad: linear-gradient(135deg, #1D4ED8, #1E3A8A);
+  --nav-glow: rgba(29, 78, 216, 0.45);
+}
+
+body[data-bg-theme="fire"] {
+  --nav-glass-bg: rgba(24, 14, 14, 0.93);
+  --nav-active-grad: linear-gradient(135deg, #B45309, #DC2626);
+  --nav-glow: rgba(220, 38, 38, 0.42);
+}
+
 /* Ensure enough bottom clearance for floating mobile dock */
 @media (max-width: 767.98px) {
   body {

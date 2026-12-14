@@ -25,6 +25,19 @@ from sqlalchemy import event, or_, text
 from sqlalchemy.engine import Engine
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from backend.agencies import (
+    HOSPITAL_TRANSITIONS,
+    POLICE_FIRE_TRANSITIONS,
+    VALID_AGENCY_TYPES,
+    VALID_SPECIALTIES,
+    build_user_agency_chips,
+    get_hospital_candidates,
+    notify_agencies_for_incident,
+    recommend_destination_hospital,
+    serialize_incident_for_hospital,
+    serialize_incident_for_police_fire,
+    set_destination_hospital,
+)
 from backend.chatbot import generate_chat_reply
 from backend.dispatch import (
     accept_offer_atomic,
@@ -40,6 +53,9 @@ from backend.extensions import db, login_manager
 from backend.ml_service import severity_service
 from backend.models import (
     Account,
+    AgencyAccessLog,
+    AgencyNotification,
+    AgencyProfile,
     DispatchOffer,
     DriverProfile,
     Incident,
@@ -68,6 +84,8 @@ def _ensure_schema_columns() -> None:
         ("driver_profiles", "vehicle_type", "VARCHAR(40)"),
         ("incidents", "emergency_type", "VARCHAR(40)"),
         ("incidents", "user_note", "TEXT"),
+        ("incidents", "destination_hospital_id", "INTEGER"),
+        ("incidents", "hospital_status", "VARCHAR(30)"),
         ("incidents", "assigned_at", "DATETIME"),
         ("dispatch_offers", "expires_at", "DATETIME"),
     ]
@@ -189,6 +207,19 @@ def _serialize_incident_for_user(inc: Incident) -> dict:
     if inc.assigned_at and inc.created_at:
         response_time_sec = max(0, int((inc.assigned_at - inc.created_at).total_seconds()))
 
+    dest_hosp = None
+    if inc.destination_hospital and inc.destination_hospital.agency_profile:
+        hp = inc.destination_hospital.agency_profile
+        dest_hosp = {
+            "id": inc.destination_hospital.id,
+            "name": inc.destination_hospital.name,
+            "phone": inc.destination_hospital.phone,
+            "address": hp.address,
+            "lat": hp.lat,
+            "lng": hp.lng,
+            "hospital_status": inc.hospital_status,
+        }
+
     offers_notified = sum(1 for o in inc.offers if o.status == "pending")
     return {
         "id": inc.id,
@@ -198,6 +229,8 @@ def _serialize_incident_for_user(inc: Incident) -> dict:
         "accuracy": inc.accuracy,
         "emergency_type": inc.emergency_type,
         "user_note": inc.user_note,
+        "destination_hospital": dest_hosp,
+        "agency_chips": build_user_agency_chips(inc),
         "offers_notified": offers_notified,
         "total_offers_sent": len(inc.offers),
         "predicted_severity": inc.predicted_severity,
@@ -250,6 +283,20 @@ def _serialize_incident_full(inc: Incident) -> dict:
         }
         for o in sorted(inc.offers, key=lambda x: (x.created_at, x.id))
     ]
+    base["agency_notifications"] = [
+        {
+            "id": n.id,
+            "agency_id": n.agency_id,
+            "agency_name": n.agency.name if n.agency else f"Agency #{n.agency_id}",
+            "agency_type": n.agency_type,
+            "distance_km": n.distance_km,
+            "status": n.status,
+            "is_destination": n.is_destination,
+            "created_at": n.created_at.isoformat() + "Z",
+            "updated_at": n.updated_at.isoformat() + "Z",
+        }
+        for n in sorted(inc.agency_notifications, key=lambda x: (x.created_at, x.id))
+    ]
     base["timeline"] = [e.to_dict() for e in inc.events]
     return base
 
@@ -259,6 +306,12 @@ def _role_home(role: str) -> str:
         return "/admin"
     if role == "driver":
         return "/driver"
+    if role == "hospital":
+        return "/hospital"
+    if role == "police":
+        return "/police"
+    if role == "fire":
+        return "/fire"
     return "/user"
 
 
@@ -412,6 +465,26 @@ def create_app(test_config: dict | None = None) -> Flask:
     @page_role_required("admin")
     def admin_users_page():
         return render_template("admin_users.html")
+
+    @app.get("/admin/agencies")
+    @page_role_required("admin")
+    def admin_agencies_page():
+        return render_template("admin_agencies.html")
+
+    @app.get("/hospital")
+    @page_role_required("hospital")
+    def hospital_page():
+        return render_template("hospital.html")
+
+    @app.get("/police")
+    @page_role_required("police")
+    def police_page():
+        return render_template("police_fire.html", agency_role="police", agency_title="Police Dispatch")
+
+    @app.get("/fire")
+    @page_role_required("fire")
+    def fire_page():
+        return render_template("police_fire.html", agency_role="fire", agency_title="Fire & Rescue")
 
     @app.get("/admin/results/<path:filename>")
     @role_required("admin")
@@ -646,6 +719,13 @@ def create_app(test_config: dict | None = None) -> Flask:
             return jsonify({"error": message}), status_code
 
         incident = db.session.get(Incident, incident_id)
+        try:
+            notify_agencies_for_incident(incident)
+            if not incident.destination_hospital_id:
+                recommend_destination_hospital(incident)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return jsonify({"message": message, "incident": _serialize_incident_full(incident)}), 200
 
     @app.post("/api/driver/offers/<int:incident_id>/decline")
@@ -732,6 +812,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         )
 
         offers = create_offer_wave(incident, wave=1)
+        try:
+            notify_agencies_for_incident(incident)
+        except Exception:
+            pass
         db.session.commit()
 
         return (
@@ -827,6 +911,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             incident.user_note = note[:500] if note else None
 
         incident.updated_at = utcnow_naive()
+        try:
+            notify_agencies_for_incident(incident)
+        except Exception:
+            pass
         db.session.commit()
         return jsonify({"message": "Incident details updated", "incident": _serialize_incident_for_user(incident)})
 
@@ -1179,10 +1267,20 @@ def create_app(test_config: dict | None = None) -> Flask:
         serialized = [_serialize_incident_full(i) for i in incidents]
         resp_times = [i["response_time_sec"] for i in serialized if i.get("response_time_sec") is not None]
         avg_resp = round(sum(resp_times) / len(resp_times), 1) if resp_times else None
+        agency_rows = (
+            db.session.query(Account.role)
+            .filter(Account.role.in_(list(VALID_AGENCY_TYPES)), Account.is_deleted.is_(False))
+            .all()
+        )
+        agency_counts = {"hospital": 0, "police": 0, "fire": 0}
+        for (r_name,) in agency_rows:
+            if r_name in agency_counts:
+                agency_counts[r_name] += 1
         return jsonify(
             {
                 "incidents": serialized,
                 "drivers": driver_list,
+                "agency_counts": agency_counts,
                 "avg_response_time_sec": avg_resp,
             }
         )
@@ -1239,6 +1337,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 created_at=now,
             )
         )
+        try:
+            notify_agencies_for_incident(incident)
+            if not incident.destination_hospital_id:
+                recommend_destination_hospital(incident, actor_role="admin")
+        except Exception:
+            pass
         db.session.commit()
         return jsonify({"message": "Driver assigned by admin", "incident": _serialize_incident_full(incident)})
 
@@ -1675,6 +1779,433 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "history": history,
             }
         )
+
+    @app.get("/api/driver/hospitals/options")
+    @role_required("driver")
+    def driver_hospital_options():
+        inc = Incident.query.filter(
+            Incident.assigned_driver_id == current_user.id,
+            Incident.status.notin_(ACTIVE_EXCLUSIONS),
+        ).first()
+        if not inc:
+            return jsonify({"hospitals": []})
+        diverted_ids = {
+            n.agency_id
+            for n in inc.agency_notifications
+            if n.agency_type == "hospital" and n.status == "Diverted"
+        }
+        return jsonify({"hospitals": get_hospital_candidates(inc, exclude_hospital_ids=diverted_ids)})
+
+    @app.post("/api/driver/incidents/<int:incident_id>/hospital")
+    @role_required("driver")
+    def driver_select_hospital(incident_id: int):
+        inc = db.session.get(Incident, incident_id)
+        if not inc:
+            return jsonify({"error": "Incident not found"}), 404
+        if inc.assigned_driver_id != current_user.id:
+            return jsonify({"error": "Forbidden"}), 403
+        if inc.status in ACTIVE_EXCLUSIONS:
+            return jsonify({"error": "Incident is already closed"}), 400
+        data = request.get_json(silent=True) or {}
+        try:
+            hospital_id = int(data["hospital_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Valid hospital_id is required"}), 400
+        hosp = Account.query.filter_by(id=hospital_id, role="hospital", is_deleted=False).first()
+        if not hosp or not hosp.agency_profile:
+            return jsonify({"error": "Hospital not found"}), 404
+        if not hosp.agency_profile.accepting_patients or hosp.agency_profile.available_beds <= 0:
+            return jsonify({"error": "Selected hospital has no available beds or is not accepting patients"}), 409
+        set_destination_hospital(inc, hosp, actor_role="driver")
+        db.session.commit()
+        return jsonify({"message": f"Destination hospital set to {hosp.name}", "incident": _serialize_incident_full(inc)})
+
+    @app.get("/api/admin/agencies")
+    @role_required("admin")
+    def admin_list_agencies():
+        rows = (
+            db.session.query(Account, AgencyProfile)
+            .join(AgencyProfile, AgencyProfile.account_id == Account.id)
+            .filter(Account.role.in_(list(VALID_AGENCY_TYPES)), Account.is_deleted.is_(False))
+            .order_by(Account.id.desc())
+            .all()
+        )
+        agencies = [
+            {
+                "id": acc.id,
+                "name": acc.name,
+                "username": acc.username,
+                "email": acc.email,
+                "phone": acc.phone,
+                "role": acc.role,
+                "created_at": acc.created_at.isoformat() + "Z",
+                **prof.to_dict(),
+            }
+            for acc, prof in rows
+        ]
+        return jsonify({"agencies": agencies})
+
+    @app.post("/api/admin/agencies")
+    @role_required("admin")
+    def admin_create_agency():
+        data = request.get_json(silent=True) or {}
+        agency_type = str(data.get("agency_type") or "").strip().lower()
+        if agency_type not in VALID_AGENCY_TYPES:
+            return jsonify({"error": f"agency_type must be one of {sorted(VALID_AGENCY_TYPES)}"}), 400
+
+        name = str(data.get("name") or "").strip()
+        phone = str(data.get("phone") or "").strip()
+        identifier = str(data.get("username") or data.get("email") or "").strip().lower()
+        address = str(data.get("address") or "").strip()
+        password = str(data.get("password") or "")
+        if not all([name, phone, identifier, address, password]):
+            return jsonify({"error": "name, phone, username, address, and password are required"}), 400
+        if len(password) < 6:
+            return jsonify({"error": "password must be at least 6 characters"}), 400
+
+        try:
+            lat = float(data["lat"])
+            lng = float(data["lng"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Valid numeric lat and lng are required"}), 400
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+            return jsonify({"error": "Coordinates out of range"}), 400
+
+        try:
+            radius_km = float(data.get("service_radius_km", 10.0))
+        except (TypeError, ValueError):
+            return jsonify({"error": "service_radius_km must be numeric"}), 400
+        if radius_km <= 0:
+            return jsonify({"error": "service_radius_km must be > 0"}), 400
+
+        total_beds = 0
+        available_beds = 0
+        specs_list = ["general"]
+        accepting = True
+        if agency_type == "hospital":
+            try:
+                total_beds = max(0, int(data.get("total_beds", 0)))
+                available_beds = max(0, int(data.get("available_beds", total_beds)))
+            except (TypeError, ValueError):
+                return jsonify({"error": "Bed counts must be integers"}), 400
+            raw_specs = data.get("specialties") or ["general"]
+            if isinstance(raw_specs, str):
+                raw_specs = [s.strip().lower() for s in raw_specs.split(",") if s.strip()]
+            specs_list = [str(s).strip().lower() for s in raw_specs if str(s).strip().lower() in VALID_SPECIALTIES]
+            if not specs_list:
+                specs_list = ["general"]
+            accepting = bool(data.get("accepting_patients", True))
+
+        existing = Account.query.filter(or_(Account.username == identifier, Account.email == identifier)).first()
+        if existing:
+            return jsonify({"error": "An account with this username/email already exists"}), 409
+
+        acc = Account(
+            username=identifier,
+            email=identifier,
+            phone=phone,
+            name=name,
+            role=agency_type,
+        )
+        acc.set_password(password)
+        db.session.add(acc)
+        db.session.flush()
+        prof = AgencyProfile(
+            account_id=acc.id,
+            agency_type=agency_type,
+            address=address,
+            lat=lat,
+            lng=lng,
+            service_radius_km=radius_km,
+            total_beds=total_beds,
+            available_beds=available_beds,
+            specialties=json.dumps(specs_list),
+            accepting_patients=accepting,
+        )
+        db.session.add(prof)
+        db.session.commit()
+        return jsonify({
+            "message": f"{agency_type.title()} account created",
+            "agency": {
+                "id": acc.id,
+                "name": acc.name,
+                "username": acc.username,
+                "email": acc.email,
+                "phone": acc.phone,
+                "role": acc.role,
+                **prof.to_dict(),
+            },
+        }), 201
+
+    @app.patch("/api/admin/agencies/<int:agency_id>")
+    @role_required("admin")
+    def admin_update_agency(agency_id: int):
+        acc = Account.query.filter(
+            Account.id == agency_id,
+            Account.role.in_(list(VALID_AGENCY_TYPES)),
+            Account.is_deleted.is_(False),
+        ).first()
+        if not acc or not acc.agency_profile:
+            return jsonify({"error": "Agency not found"}), 404
+        prof = acc.agency_profile
+        data = request.get_json(silent=True) or {}
+
+        for field in ("name", "phone"):
+            if field in data:
+                val = str(data[field] or "").strip()
+                if not val:
+                    return jsonify({"error": f"{field} cannot be empty"}), 400
+                setattr(acc, field, val)
+        if "address" in data:
+            addr = str(data["address"] or "").strip()
+            if not addr:
+                return jsonify({"error": "address cannot be empty"}), 400
+            prof.address = addr
+        if "lat" in data and "lng" in data:
+            try:
+                lat, lng = float(data["lat"]), float(data["lng"])
+            except (TypeError, ValueError):
+                return jsonify({"error": "Valid lat and lng required"}), 400
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                return jsonify({"error": "Coordinates out of range"}), 400
+            prof.lat, prof.lng = lat, lng
+        if "service_radius_km" in data:
+            try:
+                r = float(data["service_radius_km"])
+                if r <= 0:
+                    raise ValueError
+                prof.service_radius_km = r
+            except (TypeError, ValueError):
+                return jsonify({"error": "service_radius_km must be positive"}), 400
+        if acc.role == "hospital":
+            if "total_beds" in data:
+                prof.total_beds = max(0, int(data["total_beds"]))
+            if "available_beds" in data:
+                prof.available_beds = max(0, int(data["available_beds"]))
+            if "accepting_patients" in data:
+                prof.accepting_patients = bool(data["accepting_patients"])
+            if "specialties" in data:
+                raw_specs = data["specialties"] or ["general"]
+                specs_list = [str(s).strip().lower() for s in raw_specs if str(s).strip().lower() in VALID_SPECIALTIES]
+                prof.specialties = json.dumps(specs_list or ["general"])
+        if data.get("password"):
+            pw = str(data["password"])
+            if len(pw) < 6:
+                return jsonify({"error": "password must be at least 6 characters"}), 400
+            acc.set_password(pw)
+
+        db.session.commit()
+        return jsonify({"message": "Agency updated", "agency": {"id": acc.id, "name": acc.name, "phone": acc.phone, "role": acc.role, **prof.to_dict()}})
+
+    @app.delete("/api/admin/agencies/<int:agency_id>")
+    @role_required("admin")
+    def admin_delete_agency(agency_id: int):
+        acc = Account.query.filter(
+            Account.id == agency_id,
+            Account.role.in_(list(VALID_AGENCY_TYPES)),
+            Account.is_deleted.is_(False),
+        ).first()
+        if not acc:
+            return jsonify({"error": "Agency not found"}), 404
+
+        has_history = (
+            AgencyNotification.query.filter_by(agency_id=agency_id).count() > 0
+            or Incident.query.filter_by(destination_hospital_id=agency_id).count() > 0
+        )
+        if has_history:
+            acc.is_deleted = True
+            db.session.commit()
+            return jsonify({"message": "Agency deactivated (history preserved)", "soft_deleted": True})
+        db.session.delete(acc)
+        db.session.commit()
+        return jsonify({"message": "Agency deleted", "soft_deleted": False})
+
+    @app.post("/api/admin/incidents/<int:incident_id>/notify-agency")
+    @role_required("admin")
+    def admin_notify_agency(incident_id: int):
+        inc = db.session.get(Incident, incident_id)
+        if not inc:
+            return jsonify({"error": "Incident not found"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            agency_id = int(data["agency_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Valid agency_id required"}), 400
+        ag = Account.query.filter(
+            Account.id == agency_id, Account.role.in_(list(VALID_AGENCY_TYPES)), Account.is_deleted.is_(False)
+        ).first()
+        if not ag or not ag.agency_profile:
+            return jsonify({"error": "Agency not found"}), 404
+        if ag.role == "hospital":
+            set_destination_hospital(inc, ag, actor_role="admin")
+        else:
+            from backend.dispatch import haversine_km
+            dist = round(haversine_km(inc.lat, inc.lng, ag.agency_profile.lat, ag.agency_profile.lng), 3)
+            existing = AgencyNotification.query.filter_by(incident_id=inc.id, agency_id=ag.id).first()
+            now = utcnow_naive()
+            if not existing:
+                db.session.add(AgencyNotification(
+                    incident_id=inc.id, agency_id=ag.id, agency_type=ag.role,
+                    distance_km=dist, status="Notified", is_destination=False, created_at=now, updated_at=now
+                ))
+                db.session.add(IncidentEvent(
+                    incident_id=inc.id, status=f"{ag.role.title()} Notified", actor_role="admin",
+                    note=f"Admin notified {ag.name} ({dist:.2f} km)", created_at=now
+                ))
+        db.session.commit()
+        return jsonify({"message": f"Notified {ag.name}", "incident": _serialize_incident_full(inc)})
+
+    @app.post("/api/admin/incidents/<int:incident_id>/hospital")
+    @role_required("admin")
+    def admin_override_hospital(incident_id: int):
+        inc = db.session.get(Incident, incident_id)
+        if not inc:
+            return jsonify({"error": "Incident not found"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            hospital_id = int(data["hospital_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Valid hospital_id required"}), 400
+        hosp = Account.query.filter_by(id=hospital_id, role="hospital", is_deleted=False).first()
+        if not hosp or not hosp.agency_profile:
+            return jsonify({"error": "Hospital not found"}), 404
+        set_destination_hospital(inc, hosp, actor_role="admin")
+        db.session.commit()
+        return jsonify({"message": f"Hospital updated to {hosp.name}", "incident": _serialize_incident_full(inc)})
+
+    @app.get("/api/hospital/dashboard")
+    @role_required("hospital")
+    def hospital_dashboard():
+        prof = current_user.agency_profile
+        if not prof:
+            return jsonify({"error": "Hospital profile missing"}), 404
+        active_incs = (
+            Incident.query.filter(
+                Incident.destination_hospital_id == current_user.id,
+                Incident.status.notin_(ACTIVE_EXCLUSIONS),
+            )
+            .order_by(Incident.updated_at.desc())
+            .all()
+        )
+        incoming = []
+        for inc in active_incs:
+            notif = AgencyNotification.query.filter_by(
+                incident_id=inc.id, agency_id=current_user.id
+            ).first()
+            if notif and notif.status != "Diverted":
+                incoming.append(serialize_incident_for_hospital(inc, notif, current_user.id, log_access=True))
+        if incoming:
+            db.session.commit()
+        return jsonify({"hospital": {"id": current_user.id, "name": current_user.name, "phone": current_user.phone, **prof.to_dict()}, "incoming": incoming})
+
+    @app.patch("/api/hospital/profile")
+    @role_required("hospital")
+    def hospital_update_profile():
+        prof = current_user.agency_profile
+        if not prof:
+            return jsonify({"error": "Hospital profile missing"}), 404
+        data = request.get_json(silent=True) or {}
+        if "available_beds" in data:
+            try:
+                prof.available_beds = max(0, int(data["available_beds"]))
+            except (TypeError, ValueError):
+                return jsonify({"error": "available_beds must be an integer"}), 400
+        if "accepting_patients" in data:
+            prof.accepting_patients = bool(data["accepting_patients"])
+        if "specialties" in data:
+            raw_specs = data["specialties"] or ["general"]
+            specs_list = [str(s).strip().lower() for s in raw_specs if str(s).strip().lower() in VALID_SPECIALTIES]
+            prof.specialties = json.dumps(specs_list or ["general"])
+        db.session.commit()
+        return jsonify({"message": "Hospital capacity updated", "hospital": {"id": current_user.id, "name": current_user.name, **prof.to_dict()}})
+
+    @app.post("/api/hospital/incidents/<int:incident_id>/status")
+    @role_required("hospital")
+    def hospital_update_incident_status(incident_id: int):
+        inc = db.session.get(Incident, incident_id)
+        if not inc:
+            return jsonify({"error": "Incident not found"}), 404
+        if inc.destination_hospital_id != current_user.id:
+            return jsonify({"error": "Forbidden"}), 403
+        data = request.get_json(silent=True) or {}
+        new_status = str(data.get("status") or "").strip()
+        if new_status not in HOSPITAL_TRANSITIONS:
+            return jsonify({"error": f"status must be one of {sorted(HOSPITAL_TRANSITIONS)}"}), 400
+
+        now = utcnow_naive()
+        notif = AgencyNotification.query.filter_by(incident_id=inc.id, agency_id=current_user.id).first()
+        if notif:
+            notif.status = new_status
+            notif.updated_at = now
+        inc.updated_at = now
+
+        if new_status == "Diverted":
+            if notif:
+                notif.is_destination = False
+            inc.hospital_status = "Diverted"
+            db.session.add(IncidentEvent(
+                incident_id=inc.id,
+                status="Hospital Diverted",
+                actor_role="hospital",
+                note=f"{current_user.name} cannot accept; finding next hospital",
+                created_at=now,
+            ))
+            rec = recommend_destination_hospital(inc, exclude_hospital_ids={current_user.id}, actor_role="system")
+            db.session.commit()
+            return jsonify({
+                "message": "Diverted and re-routed" if rec else "Diverted; no alternative hospital available",
+                "reassigned_hospital": rec.agency.name if rec and rec.agency else None,
+            })
+
+        inc.hospital_status = new_status
+        db.session.add(IncidentEvent(
+            incident_id=inc.id,
+            status=f"Hospital {new_status}",
+            actor_role="hospital",
+            note=f"{current_user.name}: {new_status}",
+            created_at=now,
+        ))
+        db.session.commit()
+        return jsonify({"message": f"Hospital status updated to {new_status}"})
+
+    @app.get("/api/agency/incidents")
+    @role_required("police", "fire")
+    def agency_list_incidents():
+        notifs = (
+            AgencyNotification.query.join(Incident, Incident.id == AgencyNotification.incident_id)
+            .filter(
+                AgencyNotification.agency_id == current_user.id,
+                Incident.status.notin_(ACTIVE_EXCLUSIONS),
+            )
+            .order_by(AgencyNotification.created_at.desc())
+            .all()
+        )
+        items = [serialize_incident_for_police_fire(n.incident, n) for n in notifs]
+        return jsonify({"incidents": items, "agency_type": current_user.role, "agency_name": current_user.name})
+
+    @app.patch("/api/agency/incidents/<int:incident_id>/status")
+    @role_required("police", "fire")
+    def agency_update_status(incident_id: int):
+        notif = AgencyNotification.query.filter_by(incident_id=incident_id, agency_id=current_user.id).first()
+        if not notif:
+            return jsonify({"error": "Incident notification not found for this agency"}), 404
+        data = request.get_json(silent=True) or {}
+        new_status = str(data.get("status") or "").strip()
+        if new_status not in POLICE_FIRE_TRANSITIONS:
+            return jsonify({"error": f"status must be one of {sorted(POLICE_FIRE_TRANSITIONS)}"}), 400
+        now = utcnow_naive()
+        notif.status = new_status
+        notif.updated_at = now
+        notif.incident.updated_at = now
+        db.session.add(IncidentEvent(
+            incident_id=incident_id,
+            status=f"{current_user.role.title()} {new_status}",
+            actor_role=current_user.role,
+            note=f"{current_user.name}: {new_status}",
+            created_at=now,
+        ))
+        db.session.commit()
+        return jsonify({"message": f"Status updated to {new_status}", "incident": serialize_incident_for_police_fire(notif.incident, notif)})
 
     @app.get("/api/admin/ml-insights")
     @role_required("admin")

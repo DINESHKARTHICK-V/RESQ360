@@ -170,6 +170,18 @@ INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "நிலை",
         "என் கோரிக்கை",
     ),
+    "destination_hospital": (
+        "destination hospital",
+        "which hospital",
+        "assigned hospital",
+        "my hospital",
+        "hospital phone",
+        "hospital name",
+        "going to which hospital",
+        "எந்த மருத்துவமனை",
+        "மருத்துவமனை பெயர்",
+        "மருத்துவமனை எண்",
+    ),
     "nearby_hospitals": (
         "nearby hospital",
         "hospitals near",
@@ -475,6 +487,32 @@ def generate_chat_reply(
             f"கட்டுப்பாட்டு அறை: {cfg_name or 'RESQ360 Admin'}, எண்: {phone_part}."
             if is_tamil
             else f"Control Room: {cfg_name or 'RESQ360 Admin'}, Phone: {phone_part}."
+        )
+        return {"reply": reply, "chips": chips, "actions": actions}
+
+    # 3b. Destination hospital for active incident
+    if intent == "destination_hospital":
+        inc = _active_user_incident(user_account.id)
+        if not inc:
+            return {
+                "reply": "உங்களுக்கு தற்போது செயலில் உள்ள SOS கோரிக்கை இல்லை." if is_tamil else "You do not have an active SOS request right now.",
+                "chips": chips,
+                "actions": [{"type": "link", "label": "Open SOS", "value": "/user"}],
+            }
+        hosp = inc.destination_hospital
+        if not hosp:
+            return {
+                "reply": "உங்கள் கோரிக்கைக்கு இன்னும் இலக்கு மருத்துவமனை நிர்ணயிக்கப்படவில்லை." if is_tamil else "A destination hospital has not been assigned to your request yet.",
+                "chips": chips,
+                "actions": [{"type": "link", "label": "Track Live", "value": "/user"}],
+            }
+        phone_text = hosp.phone or ("இல்லை" if is_tamil else "not available")
+        actions = [{"type": "call", "label": f"Call {hosp.name}", "value": f"tel:{hosp.phone}"}] if hosp.phone else []
+        status_note = f" ({inc.hospital_status})" if inc.hospital_status else ""
+        reply = (
+            f"இலக்கு மருத்துவமனை: {hosp.name}{status_note}, தொலைபேசி: {phone_text}."
+            if is_tamil
+            else f"Destination hospital: {hosp.name}{status_note}, Phone: {phone_text}."
         )
         return {"reply": reply, "chips": chips, "actions": actions}
 

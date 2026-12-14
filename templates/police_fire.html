@@ -1,0 +1,109 @@
+{% set agency_nav_label = agency_title | default('Dispatch') %}
+{% extends "agency_base.html" %}
+{% block title %}RESQ360 — {{ agency_title | default('Agency Console') }}{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<section class="resq-card mb-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h1 class="h4 fw-bold mb-0" id="agencyTitle">{{ agency_title | default('Agency Console') }}</h1>
+      <div class="small text-muted-resq" id="agencySub">Active incident alerts within service radius (IST)</div>
+    </div>
+    <span class="small text-muted-resq" id="lastSyncText">Auto-refreshing...</span>
+  </div>
+</section>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <section class="resq-card h-100">
+      <h2 class="h6 fw-bold mb-2">Incident Map</h2>
+      <div id="agencyMap" class="map-box"></div>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="resq-card h-100">
+      <h2 class="h6 fw-bold mb-3">Active Alerts</h2>
+      <div id="agencyIncidentsList" class="d-flex flex-column gap-2">
+        <div class="text-muted-resq small">No active alerts assigned.</div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const map = L.map("agencyMap").setView([11.0168, 76.9558], 12);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
+  const layerGroup = L.layerGroup().addTo(map);
+
+  async function refreshAgencyIncidents() {
+    const data = await apiFetch("/api/agency/incidents", { retry: false });
+    if (data.agency_name) {
+      document.getElementById("agencyTitle").textContent = `${data.agency_name} (${(data.agency_type || "").toUpperCase()})`;
+    }
+    const items = data.incidents || [];
+    layerGroup.clearLayers();
+    const bounds = [];
+
+    items.forEach((inc) => {
+      L.circleMarker([inc.lat, inc.lng], {
+        radius: 9, color: "#DC2626", fillColor: "#EF4444", fillOpacity: 0.9,
+      }).bindPopup(`<strong>Incident #${inc.id}</strong><br/>${escapeHtml(inc.emergency_type)}<br/>${escapeHtml(inc.area_label)}`).addTo(layerGroup);
+      bounds.push([inc.lat, inc.lng]);
+    });
+    if (bounds.length) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    }
+
+    const listEl = document.getElementById("agencyIncidentsList");
+    if (!items.length) {
+      listEl.innerHTML = `<div class="text-muted-resq small">No active alerts right now.</div>`;
+    } else {
+      listEl.innerHTML = items.map((inc) => `
+        <div class="resq-surface-alt">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="fw-bold">#${inc.id} &bull; ${escapeHtml(inc.emergency_type)}</span>
+            <span class="status-badge st-badge-assigned">${escapeHtml(inc.agency_status)}</span>
+          </div>
+          <div class="small"><strong>Area:</strong> ${escapeHtml(inc.area_label)} (${inc.lat.toFixed(4)}, ${inc.lng.toFixed(4)})</div>
+          <div class="small text-muted-resq mb-2">
+            Notified: ${escapeHtml(formatDateTime(inc.notified_at))} &bull; Distance: ${inc.distance_km !== null ? inc.distance_km.toFixed(2) + " km" : "-"}
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="updateAgencyStatus(${inc.id}, 'Acknowledged')">Acknowledge</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="updateAgencyStatus(${inc.id}, 'On the way')">On the way</button>
+            <button type="button" class="btn btn-success btn-sm" onclick="updateAgencyStatus(${inc.id}, 'Cleared')">Cleared</button>
+          </div>
+        </div>
+      `).join("");
+    }
+    document.getElementById("lastSyncText").textContent = `Updated ${formatClockIST()}`;
+  }
+
+  async function updateAgencyStatus(incidentId, status) {
+    try {
+      await apiFetch(`/api/agency/incidents/${incidentId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Status updated: ${status}`, "success");
+      await refreshAgencyIncidents();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  createPollingLoop({
+    name: "agencyIncidentsPoll",
+    intervalMs: 3000,
+    task: refreshAgencyIncidents,
+  });
+</script>
+{% endblock %}

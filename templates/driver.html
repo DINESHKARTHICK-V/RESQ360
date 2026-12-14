@@ -80,6 +80,21 @@
 
   <div id="patientCard" class="resq-surface-alt mb-3" style="border-color: #93C5FD;"></div>
 
+  <div id="destHospitalCard" class="resq-surface-alt mb-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <div class="small text-muted-resq text-uppercase fw-bold">Destination Hospital</div>
+        <div class="fw-bold" id="destHospName">Checking hospitals...</div>
+        <div class="small text-muted-resq" id="destHospAddr">-</div>
+      </div>
+      <a id="navHospBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm hidden">Navigate to Hospital</a>
+    </div>
+    <div class="input-group input-group-sm">
+      <select id="hospOverrideSelect" class="form-select"></select>
+      <button type="button" class="btn btn-outline-secondary" onclick="changeDriverHospital()">Set Hospital</button>
+    </div>
+  </div>
+
   <div class="d-flex flex-wrap gap-2 mb-3">
     <a id="navigateBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary flex-fill">
       &#128506; Navigate (Google Maps)
@@ -535,6 +550,20 @@
 
     document.getElementById("navigateBtn").href =
       `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(inc.lat)},${encodeURIComponent(inc.lng)}`;
+
+    const dh = inc.destination_hospital;
+    const navHBtn = document.getElementById("navHospBtn");
+    if (dh) {
+      document.getElementById("destHospName").textContent = `${dh.name}${dh.hospital_status ? " (" + dh.hospital_status + ")" : ""}`;
+      document.getElementById("destHospAddr").textContent = `${dh.address || ""}${dh.phone ? " • " + dh.phone : ""}`;
+      navHBtn.href = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dh.lat)},${encodeURIComponent(dh.lng)}`;
+      navHBtn.classList.remove("hidden");
+    } else {
+      document.getElementById("destHospName").textContent = "No destination hospital selected";
+      document.getElementById("destHospAddr").textContent = "Choose an available hospital below if listed.";
+      navHBtn.classList.add("hidden");
+    }
+    loadDriverHospitalOptions(dh ? dh.id : null);
     const callIce = document.getElementById("callIceBtn");
     if (v.emergency_contact_phone) {
       callIce.href = `tel:${v.emergency_contact_phone}`;
@@ -586,6 +615,38 @@
       tripMap.setView([inc.lat, inc.lng], 15);
     }
     setTimeout(() => tripMap.invalidateSize(), 120);
+  }
+
+  async function loadDriverHospitalOptions(selectedId) {
+    try {
+      const res = await apiFetch("/api/driver/hospitals/options", { retry: false });
+      const sel = document.getElementById("hospOverrideSelect");
+      if (!sel) return;
+      const list = res.hospitals || [];
+      if (!list.length) {
+        sel.innerHTML = `<option value="">No accepting hospitals with beds</option>`;
+        return;
+      }
+      sel.innerHTML = list.map((h) =>
+        `<option value="${h.id}" ${h.id === selectedId ? "selected" : ""}>${escapeHtml(h.name)} (${h.distance_km.toFixed(1)} km, ${h.available_beds} beds)</option>`
+      ).join("");
+    } catch { }
+  }
+
+  async function changeDriverHospital() {
+    if (!activeIncidentId) return;
+    const sel = document.getElementById("hospOverrideSelect");
+    if (!sel || !sel.value) return;
+    try {
+      const res = await apiFetch(`/api/driver/incidents/${activeIncidentId}/hospital`, {
+        method: "POST",
+        body: JSON.stringify({ hospital_id: Number(sel.value) }),
+      });
+      showToast(res.message || "Hospital updated", "success");
+      renderActiveTrip(res.incident);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   document.getElementById("driverRecenterBtn").addEventListener("click", () => {

@@ -122,6 +122,7 @@
         <div class="fw-bold fs-6" id="driverName">-</div>
         <div class="small text-muted-resq" id="driverVehicle">-</div>
         <div class="small fw-semibold text-primary mt-1" id="driverEta">Calculating distance &amp; ETA...</div>
+        <div id="agencyChips" class="d-flex flex-wrap gap-1 mt-2"></div>
       </div>
       <a id="driverCallBtn" href="#" class="btn btn-success disabled" aria-disabled="true">
         &#128222; Call Driver
@@ -413,6 +414,12 @@
       }
     } else {
       driverCard.classList.add("hidden");
+    }
+
+    const chipsEl = document.getElementById("agencyChips");
+    if (chipsEl) {
+      const aChips = inc.agency_chips || [];
+      chipsEl.innerHTML = aChips.map((c) => `<span class="badge bg-secondary">${escapeHtml(c)}</span>`).join("");
     }
   }
 

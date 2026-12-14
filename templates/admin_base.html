@@ -34,6 +34,10 @@
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span class="nav-label">Users</span>
       </a>
+      <a href="/admin/agencies" class="{% if active_tab == 'agencies' %}active{% endif %}" {% if active_tab == 'agencies' %}aria-current="page"{% endif %} data-hint="Agencies - hospitals, police &amp; fire">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+        <span class="nav-label">Agencies</span>
+      </a>
       <!-- Temporarily hidden: <a href="/admin/ml-insights" class="{% if active_tab == 'ml' %}active{% endif %}">ML Insights</a> -->
     </nav>
 
@@ -53,7 +57,7 @@
     {% block content %}{% endblock %}
   </main>
 
-  <nav class="mobile-bottom-nav" style="grid-template-columns: repeat(3, 1fr);" aria-label="Admin mobile navigation">
+  <nav class="mobile-bottom-nav" style="grid-template-columns: repeat(4, 1fr);" aria-label="Admin mobile navigation">
     <a href="/admin" class="{% if active_tab == 'dashboard' %}active{% endif %}" {% if active_tab == 'dashboard' %}aria-current="page"{% endif %} data-hint="Dashboard - live map and incidents">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
       <span class="nav-label">Dashboard</span>
@@ -65,6 +69,10 @@
     <a href="/admin/users" class="{% if active_tab == 'users' %}active{% endif %}" {% if active_tab == 'users' %}aria-current="page"{% endif %} data-hint="Users - registered citizen directory">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       <span class="nav-label">Users</span>
+    </a>
+    <a href="/admin/agencies" class="{% if active_tab == 'agencies' %}active{% endif %}" {% if active_tab == 'agencies' %}aria-current="page"{% endif %} data-hint="Agencies - hospitals, police &amp; fire">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+      <span class="nav-label">Agencies</span>
     </a>
     <!-- Temporarily hidden: <a href="/admin/ml-insights" class="{% if active_tab == 'ml' %}active{% endif %}"><span>&#129302;</span><span>ML Insights</span></a> -->
   </nav>

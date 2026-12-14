@@ -165,6 +165,15 @@
   </div>
 </section>
 
+<div class="resq-card py-2 px-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+  <span class="fw-bold text-uppercase text-muted-resq">Agencies Active</span>
+  <div class="d-flex gap-3 flex-wrap">
+    <span>Hospitals: <strong id="cntHosp">0</strong></span>
+    <span>Police: <strong id="cntPolice">0</strong></span>
+    <span>Fire: <strong id="cntFire">0</strong></span>
+  </div>
+</div>
+
 <!-- Live Map & Charts -->
 <section class="row g-3 mb-3">
   <div class="col-lg-7">
@@ -559,6 +568,21 @@
         `).join("") : `<div class="drawer-label">No dispatch attempts recorded yet.</div>`}
       </div>
 
+      <div class="drawer-heading mb-2">Agency Notifications (${(inc.agency_notifications || []).length})</div>
+      <div class="d-flex flex-column gap-2 mb-3">
+        ${(inc.agency_notifications || []).length ? inc.agency_notifications.map((n) => `
+          <div class="resq-surface-alt py-2">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="drawer-val">${escapeHtml(n.agency_type.toUpperCase())}: ${escapeHtml(n.agency_name)}${n.is_destination ? " (Destination)" : ""}</span>
+              <span class="badge bg-info text-dark">${escapeHtml(n.status)}</span>
+            </div>
+            <div class="drawer-label">
+              ${n.distance_km !== null && n.distance_km !== undefined ? `~${Number(n.distance_km).toFixed(2)} km &bull; ` : ""}${escapeHtml(formatDateTime(n.updated_at || n.created_at))}
+            </div>
+          </div>
+        `).join("") : `<div class="drawer-label">No agency notifications sent yet.</div>`}
+      </div>
+
       <div class="drawer-heading mb-2">Status Timeline</div>
       <div class="d-flex flex-column gap-2">
         ${timeline.length ? timeline.map((ev) => `
@@ -596,6 +620,10 @@
     const data = await apiFetch("/api/incidents", { retry: false });
     latestIncidents = data.incidents || [];
       latestDrivers = data.drivers || [];
+      const ac = data.agency_counts || {};
+      document.getElementById("cntHosp").textContent = ac.hospital ?? 0;
+      document.getElementById("cntPolice").textContent = ac.police ?? 0;
+      document.getElementById("cntFire").textContent = ac.fire ?? 0;
 
       const activeCount = latestIncidents.filter((i) => !["Closed", "Cancelled"].includes(i.status)).length;
       const unassignedCount = latestIncidents.filter((i) => i.status === "Unassigned - needs admin").length;

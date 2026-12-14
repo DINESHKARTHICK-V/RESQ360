@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
@@ -23,7 +24,7 @@ class Account(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True, nullable=True)
     phone = db.Column(db.String(32), nullable=True)
     name = db.Column(db.String(120), nullable=False)
-    role = db.Column(db.String(20), nullable=False, index=True)  # user, driver, admin
+    role = db.Column(db.String(20), nullable=False, index=True)  # user, driver, admin, hospital, police, fire
     password_hash = db.Column(db.String(256), nullable=False)
     is_deleted = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=utcnow_naive, nullable=False)
@@ -33,6 +34,9 @@ class Account(UserMixin, db.Model):
     )
     driver_profile = db.relationship(
         "DriverProfile", back_populates="account", uselist=False, cascade="all, delete-orphan"
+    )
+    agency_profile = db.relationship(
+        "AgencyProfile", back_populates="account", uselist=False, cascade="all, delete-orphan"
     )
 
     def set_password(self, raw_password: str) -> None:
@@ -54,6 +58,8 @@ class Account(UserMixin, db.Model):
             data["profile"] = self.user_profile.to_dict()
         elif self.role == "driver" and self.driver_profile:
             data["driver"] = self.driver_profile.to_dict()
+        elif self.role in ("hospital", "police", "fire") and self.agency_profile:
+            data["agency"] = self.agency_profile.to_dict()
         return data
 
 
@@ -135,13 +141,19 @@ class Incident(db.Model):
     last_offer_wave_at = db.Column(db.DateTime, nullable=True)
     emergency_type = db.Column(db.String(40), nullable=True)
     user_note = db.Column(db.Text, nullable=True)
+    destination_hospital_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=True, index=True)
+    hospital_status = db.Column(db.String(30), nullable=True)
     assigned_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow_naive, nullable=False)
     updated_at = db.Column(db.DateTime, default=utcnow_naive, onupdate=utcnow_naive, nullable=False)
 
     reporter = db.relationship("Account", foreign_keys=[user_id])
     assigned_driver = db.relationship("Account", foreign_keys=[assigned_driver_id])
+    destination_hospital = db.relationship("Account", foreign_keys=[destination_hospital_id])
     offers = db.relationship("DispatchOffer", back_populates="incident", cascade="all, delete-orphan")
+    agency_notifications = db.relationship(
+        "AgencyNotification", back_populates="incident", cascade="all, delete-orphan"
+    )
     events = db.relationship(
         "IncidentEvent",
         back_populates="incident",
@@ -187,3 +199,67 @@ class DispatchOffer(db.Model):
 
     incident = db.relationship("Incident", back_populates="offers")
     driver = db.relationship("Account", foreign_keys=[driver_id])
+
+
+class AgencyProfile(db.Model):
+    __tablename__ = "agency_profiles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), unique=True, nullable=False)
+    agency_type = db.Column(db.String(20), nullable=False, index=True)  # hospital, police, fire
+    address = db.Column(db.String(255), nullable=False)
+    lat = db.Column(db.Float, nullable=False)
+    lng = db.Column(db.Float, nullable=False)
+    service_radius_km = db.Column(db.Float, default=10.0, nullable=False)
+    total_beds = db.Column(db.Integer, default=0, nullable=False)
+    available_beds = db.Column(db.Integer, default=0, nullable=False)
+    specialties = db.Column(db.Text, default='["general"]', nullable=False)
+    accepting_patients = db.Column(db.Boolean, default=True, nullable=False)
+
+    account = db.relationship("Account", back_populates="agency_profile")
+
+    def get_specialties(self) -> list[str]:
+        try:
+            vals = json.loads(self.specialties or "[]")
+            return [str(v).strip().lower() for v in vals if str(v).strip()]
+        except Exception:
+            return ["general"]
+
+    def to_dict(self) -> dict:
+        return {
+            "agency_type": self.agency_type,
+            "address": self.address,
+            "lat": self.lat,
+            "lng": self.lng,
+            "service_radius_km": self.service_radius_km,
+            "total_beds": self.total_beds,
+            "available_beds": self.available_beds,
+            "specialties": self.get_specialties(),
+            "accepting_patients": self.accepting_patients,
+        }
+
+
+class AgencyNotification(db.Model):
+    __tablename__ = "agency_notifications"
+
+    id = db.Column(db.Integer, primary_key=True)
+    incident_id = db.Column(db.Integer, db.ForeignKey("incidents.id"), nullable=False, index=True)
+    agency_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=False, index=True)
+    agency_type = db.Column(db.String(20), nullable=False, index=True)
+    distance_km = db.Column(db.Float, nullable=True)
+    status = db.Column(db.String(30), default="Notified", nullable=False)
+    is_destination = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=utcnow_naive, nullable=False)
+    updated_at = db.Column(db.DateTime, default=utcnow_naive, onupdate=utcnow_naive, nullable=False)
+
+    incident = db.relationship("Incident", back_populates="agency_notifications")
+    agency = db.relationship("Account", foreign_keys=[agency_id])
+
+
+class AgencyAccessLog(db.Model):
+    __tablename__ = "agency_access_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    incident_id = db.Column(db.Integer, db.ForeignKey("incidents.id"), nullable=False, index=True)
+    agency_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=False, index=True)
+    accessed_at = db.Column(db.DateTime, default=utcnow_naive, nullable=False)
